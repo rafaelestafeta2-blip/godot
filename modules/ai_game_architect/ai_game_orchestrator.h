@@ -34,7 +34,7 @@
 
 #include "core/object/ref_counted.h"
 
-// Phase 1: planning + tool-loop skeleton. Gemini HTTP function-calling lands in Phase 2.
+// Plans phases and runs a Gemini function-calling conversation against AIGameArchitectTools.
 class AIGameOrchestrator : public RefCounted {
 	GDCLASS(AIGameOrchestrator, RefCounted);
 
@@ -48,14 +48,46 @@ public:
 		DONE = 5,
 	};
 
+	enum class AgentState {
+		IDLE = 0,
+		PLANNING = 1,
+		READING_SCENE = 2,
+		WRITING_SCRIPT = 3,
+		BUILDING_HUD = 4,
+		FIXING_ERRORS = 5,
+		WAITING_MODEL = 6,
+		COMPLETED = 7,
+		ERROR = 8,
+	};
+
 private:
 	Ref<AIGameArchitectTools> tools;
 	String api_key;
 	String model_name = "gemini-2.0-flash";
 	String brief;
 	Phase phase = Phase::ARCHITECTURE;
+	AgentState agent_state = AgentState::IDLE;
 	Array run_log;
+	Array chat_history; // UI-facing {role, text, kind}
+	Array gemini_contents; // Gemini API contents[]
+	Array phase_checklist; // short plan shown before execution
 	bool running = false;
+	int turn_count = 0;
+	int max_turns = 24;
+	String last_error;
+	String last_assistant_text;
+	String status_detail;
+
+	String _build_system_instruction() const;
+	Array _build_function_declarations() const;
+	Dictionary _extract_candidate(const Dictionary &p_response) const;
+	Array _extract_function_calls(const Dictionary &p_candidate_content) const;
+	String _extract_text(const Dictionary &p_candidate_content) const;
+	void _append_chat(const String &p_role, const String &p_text, const String &p_kind = "message");
+	void _set_agent_state(AgentState p_state, const String &p_detail = String());
+	void _advance_phase_from_tool(const String &p_tool_name);
+	void _build_phase_checklist();
+	Dictionary _truncate_tool_result(const Dictionary &p_result, int p_max_chars = 12000) const;
 
 protected:
 	static void _bind_methods();
@@ -65,6 +97,8 @@ public:
 	String get_api_key() const;
 	void set_model_name(const String &p_model);
 	String get_model_name() const;
+	void set_max_turns(int p_max);
+	int get_max_turns() const;
 
 	void set_tools(const Ref<AIGameArchitectTools> &p_tools);
 	Ref<AIGameArchitectTools> get_tools() const;
@@ -73,10 +107,24 @@ public:
 	Dictionary get_system_prompt_bundle() const;
 	Dictionary build_gemini_tools_payload() const;
 
+	// Phase 1 compatibility + Phase 2 chat loop.
 	Dictionary start_run(const String &p_game_brief);
-	Dictionary step_once(); // Executes one deterministic phase scaffold (no network in Phase 1).
+	Dictionary step_once();
+	Dictionary start_chat(const String &p_user_message);
+	Dictionary build_http_request() const;
+	Dictionary handle_gemini_response(const String &p_json_body);
+	void mark_http_error(const String &p_error);
+
 	Dictionary get_status() const;
+	Array get_chat_history() const;
+	Array get_phase_checklist() const;
+	String get_agent_state_label() const;
+	String get_status_detail() const;
+	String get_last_error() const;
+	String get_last_assistant_text() const;
 	void stop_run();
 
 	static String phase_to_string(Phase p_phase);
+	static String agent_state_to_string(AgentState p_state);
+	static String agent_state_to_display(AgentState p_state);
 };

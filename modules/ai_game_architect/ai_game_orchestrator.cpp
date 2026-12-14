@@ -32,6 +32,7 @@
 
 #include "ai_game_theme_factory.h"
 
+#include "core/io/json.h"
 #include "core/object/class_db.h"
 
 String AIGameOrchestrator::phase_to_string(Phase p_phase) {
@@ -52,8 +53,151 @@ String AIGameOrchestrator::phase_to_string(Phase p_phase) {
 	return "unknown";
 }
 
+String AIGameOrchestrator::agent_state_to_string(AgentState p_state) {
+	switch (p_state) {
+		case AgentState::IDLE:
+			return "idle";
+		case AgentState::PLANNING:
+			return "planning";
+		case AgentState::READING_SCENE:
+			return "reading_scene";
+		case AgentState::WRITING_SCRIPT:
+			return "writing_script";
+		case AgentState::BUILDING_HUD:
+			return "building_hud";
+		case AgentState::FIXING_ERRORS:
+			return "fixing_errors";
+		case AgentState::WAITING_MODEL:
+			return "waiting_model";
+		case AgentState::COMPLETED:
+			return "completed";
+		case AgentState::ERROR:
+			return "error";
+	}
+	return "unknown";
+}
+
+String AIGameOrchestrator::agent_state_to_display(AgentState p_state) {
+	switch (p_state) {
+		case AgentState::IDLE:
+			return "Idle";
+		case AgentState::PLANNING:
+			return "Planning phases";
+		case AgentState::READING_SCENE:
+			return "Reading project / scene";
+		case AgentState::WRITING_SCRIPT:
+			return "Writing GDScript";
+		case AgentState::BUILDING_HUD:
+			return "Building premium HUD";
+		case AgentState::FIXING_ERRORS:
+			return "Validating / fixing errors";
+		case AgentState::WAITING_MODEL:
+			return "Waiting for Gemini";
+		case AgentState::COMPLETED:
+			return "Completed";
+		case AgentState::ERROR:
+			return "Error";
+	}
+	return "Unknown";
+}
+
+void AIGameOrchestrator::_append_chat(const String &p_role, const String &p_text, const String &p_kind) {
+	Dictionary msg;
+	msg["role"] = p_role;
+	msg["text"] = p_text;
+	msg["kind"] = p_kind;
+	msg["phase"] = phase_to_string(phase);
+	msg["state"] = agent_state_to_string(agent_state);
+	chat_history.push_back(msg);
+	emit_signal(SNAME("chat_message"), msg);
+}
+
+void AIGameOrchestrator::_set_agent_state(AgentState p_state, const String &p_detail) {
+	agent_state = p_state;
+	status_detail = p_detail;
+	emit_signal(SNAME("agent_state_changed"), agent_state_to_string(p_state), agent_state_to_display(p_state), p_detail);
+}
+
+void AIGameOrchestrator::_build_phase_checklist() {
+	phase_checklist.clear();
+	auto push = [&](const String &id, const String &title, const String &goal) {
+		Dictionary d;
+		d["id"] = id;
+		d["title"] = title;
+		d["goal"] = goal;
+		d["done"] = false;
+		phase_checklist.push_back(d);
+	};
+	push("architecture", "1. Architecture", "Inspect project/scene and decide systems.");
+	push("scene_world", "2. Scene / World", "Create or update the world scene hierarchy.");
+	push("mechanics", "3. Mechanics / Physics", "Write typed GDScript and attach it.");
+	push("hud_premium", "4. HUD Premium", "Build responsive HUD with the design system.");
+	push("test_fix", "5. Validation", "Read errors, capture preview, auto-correct.");
+}
+
+void AIGameOrchestrator::_advance_phase_from_tool(const String &p_tool_name) {
+	auto mark_done = [&](const String &id) {
+		for (int i = 0; i < phase_checklist.size(); i++) {
+			Dictionary d = phase_checklist[i];
+			if (String(d.get("id", "")) == id) {
+				d["done"] = true;
+				phase_checklist[i] = d;
+			}
+		}
+	};
+
+	if (p_tool_name == "inspect_project_files" || p_tool_name == "inspect_scene_tree" || p_tool_name == "ensure_design_system") {
+		phase = Phase::ARCHITECTURE;
+		_set_agent_state(AgentState::READING_SCENE, p_tool_name);
+		mark_done("architecture");
+	} else if (p_tool_name == "create_or_update_scene") {
+		if (phase == Phase::ARCHITECTURE || phase == Phase::SCENE_WORLD) {
+			phase = Phase::SCENE_WORLD;
+			mark_done("scene_world");
+		}
+		if (phase == Phase::HUD_PREMIUM || p_tool_name == "create_or_update_scene") {
+			// Heuristic: HUD tools also use create_or_update_scene.
+		}
+		_set_agent_state(AgentState::READING_SCENE, p_tool_name);
+	} else if (p_tool_name == "write_gdscript" || p_tool_name == "attach_script") {
+		phase = Phase::MECHANICS;
+		_set_agent_state(AgentState::WRITING_SCRIPT, p_tool_name);
+		mark_done("mechanics");
+	} else if (p_tool_name == "validate_hud") {
+		phase = Phase::HUD_PREMIUM;
+		_set_agent_state(AgentState::BUILDING_HUD, p_tool_name);
+		mark_done("hud_premium");
+	} else if (p_tool_name == "read_runtime_errors" || p_tool_name == "capture_viewport_preview") {
+		phase = Phase::TEST_FIX;
+		_set_agent_state(AgentState::FIXING_ERRORS, p_tool_name);
+		mark_done("test_fix");
+	}
+
+	// If create_or_update_scene happens after mechanics, treat as HUD.
+	if (p_tool_name == "create_or_update_scene" && (phase == Phase::MECHANICS || phase == Phase::HUD_PREMIUM)) {
+		phase = Phase::HUD_PREMIUM;
+		_set_agent_state(AgentState::BUILDING_HUD, p_tool_name);
+		mark_done("hud_premium");
+	}
+
+	emit_signal(SNAME("phase_changed"), phase_to_string(phase), phase_checklist);
+}
+
+Dictionary AIGameOrchestrator::_truncate_tool_result(const Dictionary &p_result, int p_max_chars) const {
+	String json = JSON::stringify(p_result);
+	if (json.length() <= p_max_chars) {
+		return p_result;
+	}
+	Dictionary clipped;
+	clipped["ok"] = p_result.get("ok", true);
+	clipped["truncated"] = true;
+	clipped["original_chars"] = json.length();
+	clipped["preview"] = json.left(p_max_chars);
+	return clipped;
+}
+
 void AIGameOrchestrator::set_api_key(const String &p_key) {
-	api_key = p_key;
+	api_key = p_key.strip_edges();
 }
 
 String AIGameOrchestrator::get_api_key() const {
@@ -61,11 +205,19 @@ String AIGameOrchestrator::get_api_key() const {
 }
 
 void AIGameOrchestrator::set_model_name(const String &p_model) {
-	model_name = p_model.is_empty() ? String("gemini-2.0-flash") : p_model;
+	model_name = p_model.is_empty() ? String("gemini-2.0-flash") : p_model.strip_edges();
 }
 
 String AIGameOrchestrator::get_model_name() const {
 	return model_name;
+}
+
+void AIGameOrchestrator::set_max_turns(int p_max) {
+	max_turns = CLAMP(p_max, 4, 64);
+}
+
+int AIGameOrchestrator::get_max_turns() const {
+	return max_turns;
 }
 
 void AIGameOrchestrator::set_tools(const Ref<AIGameArchitectTools> &p_tools) {
@@ -78,26 +230,43 @@ Ref<AIGameArchitectTools> AIGameOrchestrator::get_tools() const {
 
 Dictionary AIGameOrchestrator::get_phase_plan() const {
 	Dictionary plan;
-	Array phases;
-	auto push = [&](const String &id, const String &goal, const Vector<Variant> &tools_needed) {
-		Dictionary d;
-		d["id"] = id;
-		d["goal"] = goal;
-		Array tools_arr;
-		for (const Variant &v : tools_needed) {
-			tools_arr.push_back(v);
-		}
-		d["tools"] = tools_arr;
-		phases.push_back(d);
-	};
-	push("architecture", "Inspect project + draft systems list", varray("inspect_project_files", "inspect_scene_tree", "ensure_design_system"));
-	push("scene_world", "Create world/scene hierarchy", varray("create_or_update_scene", "inspect_scene_tree"));
-	push("mechanics", "Write typed GDScript and attach to nodes", varray("write_gdscript", "attach_script"));
-	push("hud_premium", "Build responsive HUD with design system", varray("ensure_design_system", "create_or_update_scene", "validate_hud"));
-	push("test_fix", "Capture errors/viewport and auto-correct", varray("read_runtime_errors", "capture_viewport_preview", "write_gdscript", "create_or_update_scene"));
-	plan["phases"] = phases;
+	plan["phases"] = phase_checklist;
 	plan["current"] = phase_to_string(phase);
 	return plan;
+}
+
+String AIGameOrchestrator::_build_system_instruction() const {
+	return String(
+			"You are an autonomous Godot 4.x game architect running inside the Godot editor.\n"
+			"Prefer TOOL CALLS over prose. Use only the provided functions.\n"
+			"Always follow this phase order:\n"
+			"1) Architecture: inspect_project_files, inspect_scene_tree, ensure_design_system\n"
+			"2) Scene/World: create_or_update_scene for gameplay world\n"
+			"3) Mechanics: write_gdscript (typed GDScript 2.0) + attach_script\n"
+			"4) HUD Premium: ensure_design_system, create_or_update_scene for CanvasLayer HUD using MarginContainer/HBox/VBox/anchors; never absolute Control positions; apply base_game_theme\n"
+			"5) Validation: read_runtime_errors, capture_viewport_preview, fix issues with tools\n"
+			"When finished, reply with a short summary and no further function calls.\n\n") +
+			AIGameThemeFactory::get_hud_ui_rules_text() +
+			"\nCurrent phase hint: " + phase_to_string(phase) + "\n";
+}
+
+Array AIGameOrchestrator::_build_function_declarations() const {
+	Array function_declarations;
+	if (tools.is_null()) {
+		return function_declarations;
+	}
+	Dictionary schemas = tools->get_tool_schemas();
+	Array names = schemas.keys();
+	names.sort();
+	for (int i = 0; i < names.size(); i++) {
+		Dictionary schema = schemas[names[i]];
+		Dictionary decl;
+		decl["name"] = schema.get("name", names[i]);
+		decl["description"] = schema.get("description", "");
+		decl["parameters"] = schema.get("parameters", Dictionary());
+		function_declarations.push_back(decl);
+	}
+	return function_declarations;
 }
 
 Dictionary AIGameOrchestrator::get_system_prompt_bundle() const {
@@ -105,30 +274,17 @@ Dictionary AIGameOrchestrator::get_system_prompt_bundle() const {
 	d["role"] = "You are an autonomous Godot 4 game architect. Prefer tool calls over prose.";
 	d["hud_rules"] = AIGameThemeFactory::get_hud_ui_rules_text();
 	d["design_tokens"] = AIGameThemeFactory::get_design_tokens();
-	d["gdscript_rules"] = "Use GDScript 2.0 with static typing. No bare variants for public APIs. Prefer @export and signals.";
+	d["gdscript_rules"] = "Use GDScript 2.0 with static typing. Prefer @export and signals.";
 	d["phase"] = phase_to_string(phase);
 	d["brief"] = brief;
+	d["system_instruction"] = _build_system_instruction();
 	return d;
 }
 
 Dictionary AIGameOrchestrator::build_gemini_tools_payload() const {
 	Dictionary out;
-	Array function_declarations;
-	if (tools.is_valid()) {
-		Dictionary schemas = tools->get_tool_schemas();
-		Array names = schemas.keys();
-		for (int i = 0; i < names.size(); i++) {
-			Dictionary schema = schemas[names[i]];
-			Dictionary decl;
-			decl["name"] = schema.get("name", names[i]);
-			decl["description"] = schema.get("description", "");
-			Dictionary parameters = schema.get("parameters", Dictionary());
-			decl["parameters"] = parameters;
-			function_declarations.push_back(decl);
-		}
-	}
 	Dictionary tool;
-	tool["function_declarations"] = function_declarations;
+	tool["function_declarations"] = _build_function_declarations();
 	Array tools_arr;
 	tools_arr.push_back(tool);
 	out["tools"] = tools_arr;
@@ -139,101 +295,369 @@ Dictionary AIGameOrchestrator::build_gemini_tools_payload() const {
 }
 
 Dictionary AIGameOrchestrator::start_run(const String &p_game_brief) {
-	Dictionary out;
-	if (tools.is_null()) {
-		tools.instantiate();
-	}
-	brief = p_game_brief;
-	phase = Phase::ARCHITECTURE;
-	run_log.clear();
-	running = true;
-
-	Dictionary boot = tools->ensure_design_system();
-	Dictionary entry;
-	entry["phase"] = phase_to_string(phase);
-	entry["action"] = "ensure_design_system";
-	entry["result"] = boot;
-	run_log.push_back(entry);
-
-	out["ok"] = true;
-	out["phase"] = phase_to_string(phase);
-	out["brief"] = brief;
-	out["design_system"] = boot;
-	out["note"] = "Phase 1 scaffold: Gemini HTTP loop is prepared via build_gemini_tools_payload(); network execution is Phase 2.";
-	return out;
+	// Compatibility entry: begins a Gemini chat run.
+	return start_chat(p_game_brief);
 }
 
-Dictionary AIGameOrchestrator::step_once() {
+Dictionary AIGameOrchestrator::start_chat(const String &p_user_message) {
 	Dictionary out;
-	if (!running) {
+	if (api_key.is_empty()) {
 		out["ok"] = false;
-		out["error"] = "not_running";
+		out["error"] = "missing_api_key";
+		last_error = "Gemini API key is empty. Set it in the AI Game Architect panel.";
+		_set_agent_state(AgentState::ERROR, last_error);
+		return out;
+	}
+	if (p_user_message.strip_edges().is_empty()) {
+		out["ok"] = false;
+		out["error"] = "empty_message";
 		return out;
 	}
 	if (tools.is_null()) {
 		tools.instantiate();
 	}
 
+	brief = p_user_message.strip_edges();
+	phase = Phase::ARCHITECTURE;
+	turn_count = 0;
+	running = true;
+	last_error.clear();
+	last_assistant_text.clear();
+	run_log.clear();
+	gemini_contents.clear();
+	_build_phase_checklist();
+	_set_agent_state(AgentState::PLANNING, "Building phase checklist");
+
+	Dictionary boot = tools->ensure_design_system();
+	Dictionary boot_entry;
+	boot_entry["action"] = "ensure_design_system";
+	boot_entry["result"] = boot;
+	run_log.push_back(boot_entry);
+
+	String plan_text = "Plan:\n";
+	for (int i = 0; i < phase_checklist.size(); i++) {
+		Dictionary d = phase_checklist[i];
+		plan_text += "- " + String(d.get("title", "")) + ": " + String(d.get("goal", "")) + "\n";
+	}
+	_append_chat("assistant", plan_text, "plan");
+	_append_chat("user", brief, "message");
+	emit_signal(SNAME("phase_changed"), phase_to_string(phase), phase_checklist);
+
+	Dictionary user_part;
+	user_part["text"] = String(
+								 "User game request:\n") +
+			brief +
+			"\n\nExecute the phase plan with tools. Start with architecture inspection.";
+	Dictionary user_content;
+	user_content["role"] = "user";
+	Array user_parts;
+	user_parts.push_back(user_part);
+	user_content["parts"] = user_parts;
+	gemini_contents.push_back(user_content);
+
+	_set_agent_state(AgentState::WAITING_MODEL, "Sending first Gemini request");
+
+	out["ok"] = true;
+	out["phase"] = phase_to_string(phase);
+	out["plan"] = phase_checklist;
+	out["design_system"] = boot;
+	out["max_turns"] = max_turns;
+	return out;
+}
+
+Dictionary AIGameOrchestrator::build_http_request() const {
+	Dictionary out;
+	if (api_key.is_empty()) {
+		out["ok"] = false;
+		out["error"] = "missing_api_key";
+		return out;
+	}
+	if (!running) {
+		out["ok"] = false;
+		out["error"] = "not_running";
+		return out;
+	}
+
+	Dictionary body;
+	Dictionary sys;
+	Dictionary sys_part;
+	sys_part["text"] = _build_system_instruction();
+	Array sys_parts;
+	sys_parts.push_back(sys_part);
+	sys["parts"] = sys_parts;
+	body["system_instruction"] = sys;
+	body["contents"] = gemini_contents;
+
+	Dictionary tool;
+	tool["function_declarations"] = _build_function_declarations();
+	Array tools_arr;
+	tools_arr.push_back(tool);
+	body["tools"] = tools_arr;
+
+	Dictionary tool_config;
+	Dictionary fcc;
+	fcc["mode"] = "AUTO";
+	tool_config["function_calling_config"] = fcc;
+	body["tool_config"] = tool_config;
+
+	Dictionary gen;
+	gen["temperature"] = 0.2;
+	gen["maxOutputTokens"] = 8192;
+	body["generationConfig"] = gen;
+
+	const String url = String("https://generativelanguage.googleapis.com/v1beta/models/") + model_name + ":generateContent?key=" + api_key;
+	out["ok"] = true;
+	out["url"] = url;
+	out["body"] = JSON::stringify(body);
+	out["model"] = model_name;
+	out["turn"] = turn_count;
+	return out;
+}
+
+Dictionary AIGameOrchestrator::_extract_candidate(const Dictionary &p_response) const {
+	Array candidates = p_response.get("candidates", Array());
+	if (candidates.is_empty()) {
+		return Dictionary();
+	}
+	return candidates[0];
+}
+
+Array AIGameOrchestrator::_extract_function_calls(const Dictionary &p_candidate_content) const {
+	Array calls;
+	Array parts = p_candidate_content.get("parts", Array());
+	for (int i = 0; i < parts.size(); i++) {
+		Dictionary part = parts[i];
+		if (part.has("functionCall")) {
+			calls.push_back(part["functionCall"]);
+		}
+	}
+	return calls;
+}
+
+String AIGameOrchestrator::_extract_text(const Dictionary &p_candidate_content) const {
+	String text;
+	Array parts = p_candidate_content.get("parts", Array());
+	for (int i = 0; i < parts.size(); i++) {
+		Dictionary part = parts[i];
+		if (part.has("text")) {
+			if (!text.is_empty()) {
+				text += "\n";
+			}
+			text += String(part["text"]);
+		}
+	}
+	return text;
+}
+
+Dictionary AIGameOrchestrator::handle_gemini_response(const String &p_json_body) {
+	Dictionary out;
+	turn_count++;
+
+	Ref<JSON> parser;
+	parser.instantiate();
+	Error perr = parser->parse(p_json_body);
+	if (perr != OK) {
+		out["ok"] = false;
+		out["error"] = "invalid_json";
+		last_error = "Failed to parse Gemini JSON response.";
+		_set_agent_state(AgentState::ERROR, last_error);
+		running = false;
+		return out;
+	}
+	const Variant parsed = parser->get_data();
+	if (parsed.get_type() != Variant::DICTIONARY) {
+		out["ok"] = false;
+		out["error"] = "invalid_json_root";
+		last_error = "Gemini response root was not a JSON object.";
+		_set_agent_state(AgentState::ERROR, last_error);
+		running = false;
+		return out;
+	}
+	Dictionary response = parsed;
+
+	if (response.has("error")) {
+		Dictionary api_err = response["error"];
+		last_error = String(api_err.get("message", "Gemini API error"));
+		out["ok"] = false;
+		out["error"] = last_error;
+		_set_agent_state(AgentState::ERROR, last_error);
+		_append_chat("assistant", last_error, "error");
+		running = false;
+		return out;
+	}
+
+	Dictionary candidate = _extract_candidate(response);
+	if (candidate.is_empty()) {
+		last_error = "Gemini returned no candidates.";
+		if (response.has("promptFeedback")) {
+			last_error += " promptFeedback=" + JSON::stringify(response["promptFeedback"]);
+		}
+		out["ok"] = false;
+		out["error"] = last_error;
+		_set_agent_state(AgentState::ERROR, last_error);
+		running = false;
+		return out;
+	}
+
+	Dictionary content = candidate.get("content", Dictionary());
+	// Persist model turn.
+	Dictionary model_content = content;
+	if (!model_content.has("role")) {
+		model_content["role"] = "model";
+	}
+	gemini_contents.push_back(model_content);
+
+	Array function_calls = _extract_function_calls(content);
+	String text = _extract_text(content);
+	if (!text.is_empty()) {
+		last_assistant_text = text;
+		_append_chat("assistant", text, function_calls.is_empty() ? "message" : "thought");
+	}
+
+	Array executed;
+	if (!function_calls.is_empty()) {
+		Array response_parts;
+		for (int i = 0; i < function_calls.size(); i++) {
+			Dictionary call = function_calls[i];
+			const String name = call.get("name", String());
+			Dictionary args = call.get("args", Dictionary());
+			_append_chat("assistant", "Tool → " + name, "tool_call");
+			_advance_phase_from_tool(name);
+
+			Dictionary result = tools.is_valid() ? tools->call_tool(name, args) : Dictionary();
+			if (result.is_empty()) {
+				result["ok"] = false;
+				result["error"] = "tool_unavailable";
+			}
+			result = _truncate_tool_result(result);
+
+			Dictionary exec;
+			exec["name"] = name;
+			exec["args"] = args;
+			exec["result"] = result;
+			executed.push_back(exec);
+			run_log.push_back(exec);
+			_append_chat("assistant", "Tool ✓ " + name + " → " + String(result.get("ok", false) ? "ok" : "error"), "tool_result");
+			emit_signal(SNAME("tool_executed"), name, result);
+
+			Dictionary fr;
+			Dictionary fr_inner;
+			fr_inner["name"] = name;
+			Dictionary response_obj;
+			response_obj["result"] = result;
+			fr_inner["response"] = response_obj;
+			if (call.has("id")) {
+				fr_inner["id"] = call["id"];
+			}
+			fr["functionResponse"] = fr_inner;
+			response_parts.push_back(fr);
+		}
+
+		Dictionary function_content;
+		function_content["role"] = "user"; // Gemini expects function responses as user role parts.
+		function_content["parts"] = response_parts;
+		gemini_contents.push_back(function_content);
+
+		bool hit_limit = turn_count >= max_turns;
+		if (hit_limit) {
+			running = false;
+			phase = Phase::DONE;
+			_set_agent_state(AgentState::COMPLETED, "Reached max turns");
+			_append_chat("assistant", "Stopped after reaching max tool turns (" + itos(max_turns) + ").", "status");
+			out["ok"] = true;
+			out["done"] = true;
+			out["needs_another_request"] = false;
+			out["reason"] = "max_turns";
+			out["executed"] = executed;
+			out["assistant_text"] = last_assistant_text;
+			return out;
+		}
+
+		_set_agent_state(AgentState::WAITING_MODEL, "Continuing after tool results");
+		out["ok"] = true;
+		out["done"] = false;
+		out["needs_another_request"] = true;
+		out["executed"] = executed;
+		out["assistant_text"] = last_assistant_text;
+		out["phase"] = phase_to_string(phase);
+		out["turn"] = turn_count;
+		return out;
+	}
+
+	// No function calls → finished.
+	running = false;
+	phase = Phase::DONE;
+	for (int i = 0; i < phase_checklist.size(); i++) {
+		Dictionary d = phase_checklist[i];
+		d["done"] = true;
+		phase_checklist[i] = d;
+	}
+	_set_agent_state(AgentState::COMPLETED, "Gemini finished without more tool calls");
+	emit_signal(SNAME("phase_changed"), phase_to_string(phase), phase_checklist);
+	if (last_assistant_text.is_empty()) {
+		_append_chat("assistant", "Done.", "message");
+	}
+
+	out["ok"] = true;
+	out["done"] = true;
+	out["needs_another_request"] = false;
+	out["executed"] = executed;
+	out["assistant_text"] = last_assistant_text;
+	out["phase"] = phase_to_string(phase);
+	out["turn"] = turn_count;
+	return out;
+}
+
+void AIGameOrchestrator::mark_http_error(const String &p_error) {
+	last_error = p_error;
+	running = false;
+	_set_agent_state(AgentState::ERROR, p_error);
+	_append_chat("assistant", p_error, "error");
+}
+
+Dictionary AIGameOrchestrator::step_once() {
+	// Offline fallback: one local phase scaffold without network.
+	Dictionary out;
+	if (tools.is_null()) {
+		tools.instantiate();
+	}
+	if (!running) {
+		out["ok"] = false;
+		out["error"] = "not_running";
+		return out;
+	}
 	Dictionary step;
 	step["phase"] = phase_to_string(phase);
-
 	switch (phase) {
 		case Phase::ARCHITECTURE: {
-			Dictionary files = tools->inspect_project_files();
-			Dictionary tree = tools->inspect_scene_tree();
-			Array actions;
-			actions.push_back("inspect_project_files");
-			actions.push_back("inspect_scene_tree");
-			step["actions"] = actions;
-			step["project"] = files;
-			step["scene"] = tree;
+			_set_agent_state(AgentState::READING_SCENE, "offline inspect");
+			step["project"] = tools->inspect_project_files();
+			step["scene"] = tools->inspect_scene_tree();
 			phase = Phase::SCENE_WORLD;
 		} break;
-		case Phase::SCENE_WORLD: {
-			Array actions;
-			actions.push_back("await_model_create_or_update_scene");
-			step["actions"] = actions;
-			step["hint"] = "Model should call create_or_update_scene for world root.";
+		case Phase::SCENE_WORLD:
 			phase = Phase::MECHANICS;
-		} break;
-		case Phase::MECHANICS: {
-			Array actions;
-			actions.push_back("await_model_write_gdscript");
-			actions.push_back("await_model_attach_script");
-			step["actions"] = actions;
+			break;
+		case Phase::MECHANICS:
 			phase = Phase::HUD_PREMIUM;
-		} break;
+			break;
 		case Phase::HUD_PREMIUM: {
-			Dictionary ds = tools->ensure_design_system();
-			Dictionary hud_check = tools->validate_hud();
-			Array actions;
-			actions.push_back("ensure_design_system");
-			actions.push_back("validate_hud");
-			step["actions"] = actions;
-			step["design_system"] = ds;
-			step["hud_validation"] = hud_check;
+			_set_agent_state(AgentState::BUILDING_HUD, "offline hud validate");
+			step["hud_validation"] = tools->validate_hud();
 			phase = Phase::TEST_FIX;
 		} break;
 		case Phase::TEST_FIX: {
-			Dictionary errs = tools->read_runtime_errors(50, false);
-			Array actions;
-			actions.push_back("read_runtime_errors");
-			actions.push_back("capture_viewport_preview");
-			step["actions"] = actions;
-			step["errors"] = errs;
-			Dictionary preview = tools->capture_viewport_preview();
-			step["preview"] = preview;
+			_set_agent_state(AgentState::FIXING_ERRORS, "offline errors");
+			step["errors"] = tools->read_runtime_errors(50, false);
 			phase = Phase::DONE;
 			running = false;
+			_set_agent_state(AgentState::COMPLETED, "offline done");
 		} break;
-		case Phase::DONE: {
+		case Phase::DONE:
 			out["ok"] = true;
 			out["done"] = true;
-			out["phase"] = "done";
 			return out;
-		}
 	}
-
 	run_log.push_back(step);
 	out["ok"] = true;
 	out["step"] = step;
@@ -246,17 +670,50 @@ Dictionary AIGameOrchestrator::get_status() const {
 	Dictionary out;
 	out["running"] = running;
 	out["phase"] = phase_to_string(phase);
+	out["agent_state"] = agent_state_to_string(agent_state);
+	out["agent_state_label"] = agent_state_to_display(agent_state);
+	out["status_detail"] = status_detail;
 	out["brief"] = brief;
 	out["model"] = model_name;
 	out["api_configured"] = !api_key.is_empty();
 	out["log_size"] = run_log.size();
+	out["chat_size"] = chat_history.size();
+	out["turn"] = turn_count;
+	out["max_turns"] = max_turns;
+	out["last_error"] = last_error;
 	out["plan"] = get_phase_plan();
 	return out;
+}
+
+Array AIGameOrchestrator::get_chat_history() const {
+	return chat_history;
+}
+
+Array AIGameOrchestrator::get_phase_checklist() const {
+	return phase_checklist;
+}
+
+String AIGameOrchestrator::get_agent_state_label() const {
+	return agent_state_to_display(agent_state);
+}
+
+String AIGameOrchestrator::get_status_detail() const {
+	return status_detail;
+}
+
+String AIGameOrchestrator::get_last_error() const {
+	return last_error;
+}
+
+String AIGameOrchestrator::get_last_assistant_text() const {
+	return last_assistant_text;
 }
 
 void AIGameOrchestrator::stop_run() {
 	running = false;
 	phase = Phase::DONE;
+	_set_agent_state(AgentState::IDLE, "Stopped");
+	_append_chat("assistant", "Run stopped.", "status");
 }
 
 void AIGameOrchestrator::_bind_methods() {
@@ -264,16 +721,34 @@ void AIGameOrchestrator::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_api_key"), &AIGameOrchestrator::get_api_key);
 	ClassDB::bind_method(D_METHOD("set_model_name", "model"), &AIGameOrchestrator::set_model_name);
 	ClassDB::bind_method(D_METHOD("get_model_name"), &AIGameOrchestrator::get_model_name);
+	ClassDB::bind_method(D_METHOD("set_max_turns", "max"), &AIGameOrchestrator::set_max_turns);
+	ClassDB::bind_method(D_METHOD("get_max_turns"), &AIGameOrchestrator::get_max_turns);
 	ClassDB::bind_method(D_METHOD("set_tools", "tools"), &AIGameOrchestrator::set_tools);
 	ClassDB::bind_method(D_METHOD("get_tools"), &AIGameOrchestrator::get_tools);
 	ClassDB::bind_method(D_METHOD("get_phase_plan"), &AIGameOrchestrator::get_phase_plan);
 	ClassDB::bind_method(D_METHOD("get_system_prompt_bundle"), &AIGameOrchestrator::get_system_prompt_bundle);
 	ClassDB::bind_method(D_METHOD("build_gemini_tools_payload"), &AIGameOrchestrator::build_gemini_tools_payload);
 	ClassDB::bind_method(D_METHOD("start_run", "game_brief"), &AIGameOrchestrator::start_run);
+	ClassDB::bind_method(D_METHOD("start_chat", "user_message"), &AIGameOrchestrator::start_chat);
+	ClassDB::bind_method(D_METHOD("build_http_request"), &AIGameOrchestrator::build_http_request);
+	ClassDB::bind_method(D_METHOD("handle_gemini_response", "json_body"), &AIGameOrchestrator::handle_gemini_response);
+	ClassDB::bind_method(D_METHOD("mark_http_error", "error"), &AIGameOrchestrator::mark_http_error);
 	ClassDB::bind_method(D_METHOD("step_once"), &AIGameOrchestrator::step_once);
 	ClassDB::bind_method(D_METHOD("get_status"), &AIGameOrchestrator::get_status);
+	ClassDB::bind_method(D_METHOD("get_chat_history"), &AIGameOrchestrator::get_chat_history);
+	ClassDB::bind_method(D_METHOD("get_phase_checklist"), &AIGameOrchestrator::get_phase_checklist);
+	ClassDB::bind_method(D_METHOD("get_agent_state_label"), &AIGameOrchestrator::get_agent_state_label);
+	ClassDB::bind_method(D_METHOD("get_status_detail"), &AIGameOrchestrator::get_status_detail);
+	ClassDB::bind_method(D_METHOD("get_last_error"), &AIGameOrchestrator::get_last_error);
+	ClassDB::bind_method(D_METHOD("get_last_assistant_text"), &AIGameOrchestrator::get_last_assistant_text);
 	ClassDB::bind_method(D_METHOD("stop_run"), &AIGameOrchestrator::stop_run);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "api_key", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR), "set_api_key", "get_api_key");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "model_name"), "set_model_name", "get_model_name");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_turns"), "set_max_turns", "get_max_turns");
+
+	ADD_SIGNAL(MethodInfo("chat_message", PropertyInfo(Variant::DICTIONARY, "message")));
+	ADD_SIGNAL(MethodInfo("agent_state_changed", PropertyInfo(Variant::STRING, "state"), PropertyInfo(Variant::STRING, "label"), PropertyInfo(Variant::STRING, "detail")));
+	ADD_SIGNAL(MethodInfo("phase_changed", PropertyInfo(Variant::STRING, "phase"), PropertyInfo(Variant::ARRAY, "checklist")));
+	ADD_SIGNAL(MethodInfo("tool_executed", PropertyInfo(Variant::STRING, "name"), PropertyInfo(Variant::DICTIONARY, "result")));
 }

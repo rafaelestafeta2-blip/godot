@@ -31,38 +31,62 @@
 #pragma once
 
 #include "../ai_game_architect_tools.h"
+#include "../ai_game_gemini_client.h"
 #include "../ai_game_orchestrator.h"
 
 #include "editor/docks/editor_dock.h"
 
 class Button;
+class Label;
 class LineEdit;
-class TextEdit;
 class RichTextLabel;
+class TextEdit;
 class VBoxContainer;
+class HBoxContainer;
+class PanelContainer;
 
 class AIGameArchitectPanel : public EditorDock {
 	GDCLASS(AIGameArchitectPanel, EditorDock);
 
 	Ref<AIGameArchitectTools> tools;
 	Ref<AIGameOrchestrator> orchestrator;
+	AIGameGeminiClient *gemini = nullptr;
 
 	LineEdit *api_key_edit = nullptr;
 	LineEdit *model_edit = nullptr;
-	TextEdit *brief_edit = nullptr;
-	RichTextLabel *log_label = nullptr;
-	Button *btn_ensure_theme = nullptr;
-	Button *btn_inspect = nullptr;
-	Button *btn_start = nullptr;
-	Button *btn_step = nullptr;
+	Label *state_label = nullptr;
+	Label *phase_label = nullptr;
+	RichTextLabel *chat_view = nullptr;
+	TextEdit *input_edit = nullptr;
+	Button *btn_send = nullptr;
 	Button *btn_stop = nullptr;
+	Button *btn_clear = nullptr;
+	Button *btn_ensure_theme = nullptr;
+	Button *btn_save_settings = nullptr;
+	VBoxContainer *checklist_box = nullptr;
 
-	void _append_log(const String &p_text);
-	void _on_ensure_theme_pressed();
-	void _on_inspect_pressed();
-	void _on_start_pressed();
-	void _on_step_pressed();
+	void _load_settings();
+	void _save_settings();
+	void _apply_settings_to_orchestrator();
+	void _set_touch_min_sizes();
+	void _append_chat_bubble(const Dictionary &p_msg);
+	void _refresh_checklist(const Array &p_checklist);
+	void _set_busy_ui(bool p_busy);
+
+	void _on_send_pressed();
 	void _on_stop_pressed();
+	void _on_clear_pressed();
+	void _on_ensure_theme_pressed();
+	void _on_save_settings_pressed();
+
+	void _on_chat_message(const Dictionary &p_msg);
+	void _on_agent_state_changed(const String &p_state, const String &p_label, const String &p_detail);
+	void _on_phase_changed(const String &p_phase, const Array &p_checklist);
+	void _on_loop_started(const Dictionary &p_info);
+	void _on_turn_processed(const Dictionary &p_turn);
+	void _on_loop_finished(const Dictionary &p_result);
+	void _on_loop_failed(const String &p_error);
+	void _on_loop_cancelled();
 
 protected:
 	void _notification(int p_what);

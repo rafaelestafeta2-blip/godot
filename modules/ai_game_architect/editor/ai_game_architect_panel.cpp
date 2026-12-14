@@ -30,69 +30,268 @@
 
 #include "ai_game_architect_panel.h"
 
-#include "core/io/json.h"
 #include "core/object/callable_mp.h"
+#include "editor/settings/editor_settings.h"
+#include "servers/text/text_server.h"
+#include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
+#include "scene/gui/panel_container.h"
 #include "scene/gui/rich_text_label.h"
-#include "scene/gui/box_container.h"
+#include "scene/gui/scroll_container.h"
+#include "scene/gui/separator.h"
 #include "scene/gui/text_edit.h"
 #include "scene/scene_string_names.h"
 
-void AIGameArchitectPanel::_append_log(const String &p_text) {
-	ERR_FAIL_NULL(log_label);
-	log_label->append_text(p_text + "\n");
+namespace {
+constexpr const char *SETTING_API_KEY = "ai_game_architect/gemini_api_key";
+constexpr const char *SETTING_MODEL = "ai_game_architect/gemini_model";
+constexpr const char *SETTING_MAX_TURNS = "ai_game_architect/max_tool_turns";
+} // namespace
+
+void AIGameArchitectPanel::_load_settings() {
+	EDITOR_DEF(SETTING_API_KEY, "");
+	EDITOR_DEF(SETTING_MODEL, "gemini-2.0-flash");
+	EDITOR_DEF(SETTING_MAX_TURNS, 24);
+
+	if (api_key_edit) {
+		api_key_edit->set_text(EDITOR_GET(SETTING_API_KEY));
+	}
+	if (model_edit) {
+		model_edit->set_text(EDITOR_GET(SETTING_MODEL));
+	}
+	_apply_settings_to_orchestrator();
+}
+
+void AIGameArchitectPanel::_save_settings() {
+	EditorSettings::get_singleton()->set(SETTING_API_KEY, api_key_edit->get_text().strip_edges());
+	EditorSettings::get_singleton()->set(SETTING_MODEL, model_edit->get_text().strip_edges());
+	EditorSettings::get_singleton()->save();
+	_apply_settings_to_orchestrator();
+}
+
+void AIGameArchitectPanel::_apply_settings_to_orchestrator() {
+	if (orchestrator.is_null()) {
+		return;
+	}
+	orchestrator->set_api_key(api_key_edit ? api_key_edit->get_text().strip_edges() : String(EDITOR_GET(SETTING_API_KEY)));
+	orchestrator->set_model_name(model_edit ? model_edit->get_text().strip_edges() : String(EDITOR_GET(SETTING_MODEL)));
+	orchestrator->set_max_turns((int)EDITOR_GET(SETTING_MAX_TURNS));
+}
+
+void AIGameArchitectPanel::_set_touch_min_sizes() {
+	const float h = 48.0f;
+	if (btn_send) {
+		btn_send->set_custom_minimum_size(Size2(0, h));
+	}
+	if (btn_stop) {
+		btn_stop->set_custom_minimum_size(Size2(0, h));
+	}
+	if (btn_clear) {
+		btn_clear->set_custom_minimum_size(Size2(0, 44));
+	}
+	if (btn_ensure_theme) {
+		btn_ensure_theme->set_custom_minimum_size(Size2(0, 44));
+	}
+	if (btn_save_settings) {
+		btn_save_settings->set_custom_minimum_size(Size2(0, 44));
+	}
+	if (api_key_edit) {
+		api_key_edit->set_custom_minimum_size(Size2(0, 40));
+	}
+	if (model_edit) {
+		model_edit->set_custom_minimum_size(Size2(0, 40));
+	}
+	if (input_edit) {
+		input_edit->set_custom_minimum_size(Size2(0, 96));
+	}
+}
+
+void AIGameArchitectPanel::_append_chat_bubble(const Dictionary &p_msg) {
+	ERR_FAIL_NULL(chat_view);
+	const String role = p_msg.get("role", "assistant");
+	const String text = p_msg.get("text", "");
+	const String kind = p_msg.get("kind", "message");
+
+	Color accent = Color(0.20f, 0.78f, 0.72f);
+	Color muted = Color(0.70f, 0.76f, 0.82f);
+	Color user_c = Color(0.85f, 0.90f, 0.95f);
+	Color err_c = Color(0.95f, 0.45f, 0.45f);
+
+	String prefix;
+	Color color = muted;
+	if (role == "user") {
+		prefix = "You";
+		color = user_c;
+	} else if (kind == "plan") {
+		prefix = "Plan";
+		color = accent;
+	} else if (kind == "tool_call") {
+		prefix = "Tool";
+		color = accent.lightened(0.15f);
+	} else if (kind == "tool_result") {
+		prefix = "Result";
+		color = muted;
+	} else if (kind == "error") {
+		prefix = "Error";
+		color = err_c;
+	} else if (kind == "status") {
+		prefix = "Status";
+		color = muted;
+	} else {
+		prefix = "Agent";
+		color = Color(0.92f, 0.95f, 0.98f);
+	}
+
+	chat_view->push_color(color);
+	chat_view->add_text(prefix + " · ");
+	chat_view->pop();
+	chat_view->add_text(text);
+	chat_view->add_text("\n\n");
+	chat_view->scroll_to_line(chat_view->get_line_count());
+}
+
+void AIGameArchitectPanel::_refresh_checklist(const Array &p_checklist) {
+	ERR_FAIL_NULL(checklist_box);
+	while (checklist_box->get_child_count() > 0) {
+		Node *c = checklist_box->get_child(0);
+		checklist_box->remove_child(c);
+		c->queue_free();
+	}
+	for (int i = 0; i < p_checklist.size(); i++) {
+		Dictionary d = p_checklist[i];
+		Label *row = memnew(Label);
+		const bool done = d.get("done", false);
+		row->set_text(String(done ? "✓ " : "○ ") + String(d.get("title", "")) + " — " + String(d.get("goal", "")));
+		row->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+		row->add_theme_font_size_override("font_size", 12);
+		checklist_box->add_child(row);
+	}
+}
+
+void AIGameArchitectPanel::_set_busy_ui(bool p_busy) {
+	if (btn_send) {
+		btn_send->set_disabled(p_busy);
+	}
+	if (btn_stop) {
+		btn_stop->set_disabled(!p_busy);
+	}
+	if (input_edit) {
+		input_edit->set_editable(!p_busy);
+	}
+}
+
+void AIGameArchitectPanel::_on_send_pressed() {
+	_save_settings();
+	ERR_FAIL_NULL(gemini);
+	const String msg = input_edit->get_text().strip_edges();
+	if (msg.is_empty()) {
+		return;
+	}
+	input_edit->set_text("");
+	_set_busy_ui(true);
+	Error err = gemini->start_user_message(msg);
+	if (err != OK) {
+		_set_busy_ui(false);
+		Dictionary m;
+		m["role"] = "assistant";
+		m["kind"] = "error";
+		m["text"] = err == ERR_BUSY ? "Agent is already running." : "Could not start Gemini loop (check API key).";
+		_append_chat_bubble(m);
+	}
+}
+
+void AIGameArchitectPanel::_on_stop_pressed() {
+	ERR_FAIL_NULL(gemini);
+	gemini->cancel();
+	_set_busy_ui(false);
+}
+
+void AIGameArchitectPanel::_on_clear_pressed() {
+	if (chat_view) {
+		chat_view->clear();
+	}
+	if (checklist_box) {
+		_refresh_checklist(Array());
+	}
 }
 
 void AIGameArchitectPanel::_on_ensure_theme_pressed() {
 	Dictionary res = tools->ensure_design_system();
-	_append_log("[ensure_design_system] " + JSON::stringify(res));
+	Dictionary m;
+	m["role"] = "assistant";
+	m["kind"] = "status";
+	m["text"] = String(res.get("ok", false) ? "Design system installed at " : "Design system failed: ") + String(res.get("theme_path", ""));
+	_append_chat_bubble(m);
 }
 
-void AIGameArchitectPanel::_on_inspect_pressed() {
-	Dictionary files = tools->inspect_project_files();
-	Dictionary tree = tools->inspect_scene_tree();
-	_append_log("[inspect_project_files] scripts=" + itos(Array(files.get("scripts", Array())).size()) +
-			" scenes=" + itos(Array(files.get("scenes", Array())).size()));
-	_append_log("[inspect_scene_tree] " + JSON::stringify(tree.get("ok", false)));
+void AIGameArchitectPanel::_on_save_settings_pressed() {
+	_save_settings();
+	Dictionary m;
+	m["role"] = "assistant";
+	m["kind"] = "status";
+	m["text"] = "Settings saved to EditorSettings.";
+	_append_chat_bubble(m);
 }
 
-void AIGameArchitectPanel::_on_start_pressed() {
-	orchestrator->set_api_key(api_key_edit->get_text().strip_edges());
-	orchestrator->set_model_name(model_edit->get_text().strip_edges());
-	Dictionary res = orchestrator->start_run(brief_edit->get_text());
-	_append_log("[start_run] " + JSON::stringify(res));
+void AIGameArchitectPanel::_on_chat_message(const Dictionary &p_msg) {
+	_append_chat_bubble(p_msg);
 }
 
-void AIGameArchitectPanel::_on_step_pressed() {
-	Dictionary res = orchestrator->step_once();
-	_append_log("[step_once] " + JSON::stringify(res));
+void AIGameArchitectPanel::_on_agent_state_changed(const String &, const String &p_label, const String &p_detail) {
+	if (state_label) {
+		state_label->set_text(p_detail.is_empty() ? p_label : (p_label + " — " + p_detail));
+	}
 }
 
-void AIGameArchitectPanel::_on_stop_pressed() {
-	orchestrator->stop_run();
-	_append_log("[stop_run] stopped");
+void AIGameArchitectPanel::_on_phase_changed(const String &p_phase, const Array &p_checklist) {
+	if (phase_label) {
+		phase_label->set_text(TTR("Phase:") + " " + p_phase);
+	}
+	_refresh_checklist(p_checklist);
+}
+
+void AIGameArchitectPanel::_on_loop_started(const Dictionary &) {
+	_set_busy_ui(true);
+}
+
+void AIGameArchitectPanel::_on_turn_processed(const Dictionary &) {
+	// Chat/state updates already streamed via orchestrator signals.
+}
+
+void AIGameArchitectPanel::_on_loop_finished(const Dictionary &) {
+	_set_busy_ui(false);
+	if (state_label) {
+		state_label->set_text(TTR("Completed"));
+	}
+}
+
+void AIGameArchitectPanel::_on_loop_failed(const String &p_error) {
+	_set_busy_ui(false);
+	Dictionary m;
+	m["role"] = "assistant";
+	m["kind"] = "error";
+	m["text"] = p_error;
+	_append_chat_bubble(m);
+	if (state_label) {
+		state_label->set_text(TTR("Error"));
+	}
+}
+
+void AIGameArchitectPanel::_on_loop_cancelled() {
+	_set_busy_ui(false);
 }
 
 void AIGameArchitectPanel::_notification(int p_what) {
-	if (p_what == NOTIFICATION_THEME_CHANGED || p_what == NOTIFICATION_ENTER_TREE) {
-		// Keep touch-friendly minimum sizes.
-		if (btn_start) {
-			btn_start->set_custom_minimum_size(Size2(0, 48));
-		}
-		if (btn_step) {
-			btn_step->set_custom_minimum_size(Size2(0, 48));
-		}
-		if (btn_stop) {
-			btn_stop->set_custom_minimum_size(Size2(0, 48));
-		}
-		if (btn_ensure_theme) {
-			btn_ensure_theme->set_custom_minimum_size(Size2(0, 44));
-		}
-		if (btn_inspect) {
-			btn_inspect->set_custom_minimum_size(Size2(0, 44));
-		}
+	switch (p_what) {
+		case NOTIFICATION_THEME_CHANGED:
+		case NOTIFICATION_ENTER_TREE: {
+			_set_touch_min_sizes();
+			if (p_what == NOTIFICATION_ENTER_TREE) {
+				_load_settings();
+			}
+		} break;
 	}
 }
 
@@ -109,80 +308,118 @@ AIGameArchitectPanel::AIGameArchitectPanel() {
 	orchestrator.instantiate();
 	orchestrator->set_tools(tools);
 
+	gemini = memnew(AIGameGeminiClient);
+	add_child(gemini);
+	gemini->set_orchestrator(orchestrator);
+
+	orchestrator->connect(SNAME("chat_message"), callable_mp(this, &AIGameArchitectPanel::_on_chat_message));
+	orchestrator->connect(SNAME("agent_state_changed"), callable_mp(this, &AIGameArchitectPanel::_on_agent_state_changed));
+	orchestrator->connect(SNAME("phase_changed"), callable_mp(this, &AIGameArchitectPanel::_on_phase_changed));
+	gemini->connect(SNAME("loop_started"), callable_mp(this, &AIGameArchitectPanel::_on_loop_started));
+	gemini->connect(SNAME("turn_processed"), callable_mp(this, &AIGameArchitectPanel::_on_turn_processed));
+	gemini->connect(SNAME("loop_finished"), callable_mp(this, &AIGameArchitectPanel::_on_loop_finished));
+	gemini->connect(SNAME("loop_failed"), callable_mp(this, &AIGameArchitectPanel::_on_loop_failed));
+	gemini->connect(SNAME("loop_cancelled"), callable_mp(this, &AIGameArchitectPanel::_on_loop_cancelled));
+
 	VBoxContainer *root = memnew(VBoxContainer);
 	root->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	add_child(root);
 
 	Label *heading = memnew(Label);
-	heading->set_text(TTR("Autonomous Game Architect"));
+	heading->set_text(TTR("AI Game Architect"));
 	heading->set_theme_type_variation("HeaderSmall");
 	root->add_child(heading);
 
 	Label *api_lbl = memnew(Label);
 	api_lbl->set_text(TTR("Gemini API key"));
 	root->add_child(api_lbl);
-
 	api_key_edit = memnew(LineEdit);
 	api_key_edit->set_secret(true);
-	api_key_edit->set_placeholder(TTR("AIza..."));
-	api_key_edit->set_custom_minimum_size(Size2(0, 40));
+	api_key_edit->set_placeholder("AIza...");
 	root->add_child(api_key_edit);
 
 	Label *model_lbl = memnew(Label);
 	model_lbl->set_text(TTR("Model"));
 	root->add_child(model_lbl);
-
 	model_edit = memnew(LineEdit);
 	model_edit->set_text("gemini-2.0-flash");
-	model_edit->set_custom_minimum_size(Size2(0, 40));
 	root->add_child(model_edit);
 
-	Label *brief_lbl = memnew(Label);
-	brief_lbl->set_text(TTR("Game brief"));
-	root->add_child(brief_lbl);
-
-	brief_edit = memnew(TextEdit);
-	brief_edit->set_custom_minimum_size(Size2(0, 120));
-	brief_edit->set_placeholder(TTR("Describe the game to generate..."));
-	root->add_child(brief_edit);
-
+	HBoxContainer *settings_row = memnew(HBoxContainer);
+	root->add_child(settings_row);
+	btn_save_settings = memnew(Button);
+	btn_save_settings->set_text(TTR("Save settings"));
+	btn_save_settings->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	btn_save_settings->connect(SceneStringName(pressed), callable_mp(this, &AIGameArchitectPanel::_on_save_settings_pressed));
+	settings_row->add_child(btn_save_settings);
 	btn_ensure_theme = memnew(Button);
-	btn_ensure_theme->set_text(TTR("Install Design System"));
+	btn_ensure_theme->set_text(TTR("Install theme"));
+	btn_ensure_theme->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	btn_ensure_theme->connect(SceneStringName(pressed), callable_mp(this, &AIGameArchitectPanel::_on_ensure_theme_pressed));
-	root->add_child(btn_ensure_theme);
+	settings_row->add_child(btn_ensure_theme);
 
-	btn_inspect = memnew(Button);
-	btn_inspect->set_text(TTR("Inspect Project + Scene"));
-	btn_inspect->connect(SceneStringName(pressed), callable_mp(this, &AIGameArchitectPanel::_on_inspect_pressed));
-	root->add_child(btn_inspect);
+	root->add_child(memnew(HSeparator));
 
-	btn_start = memnew(Button);
-	btn_start->set_text(TTR("Start Autonomous Run"));
-	btn_start->connect(SceneStringName(pressed), callable_mp(this, &AIGameArchitectPanel::_on_start_pressed));
-	root->add_child(btn_start);
+	state_label = memnew(Label);
+	state_label->set_text(TTR("Idle"));
+	state_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	root->add_child(state_label);
 
-	btn_step = memnew(Button);
-	btn_step->set_text(TTR("Step Phase"));
-	btn_step->connect(SceneStringName(pressed), callable_mp(this, &AIGameArchitectPanel::_on_step_pressed));
-	root->add_child(btn_step);
+	phase_label = memnew(Label);
+	phase_label->set_text(TTR("Phase: —"));
+	root->add_child(phase_label);
+
+	Label *plan_hdr = memnew(Label);
+	plan_hdr->set_text(TTR("Phase checklist"));
+	root->add_child(plan_hdr);
+	checklist_box = memnew(VBoxContainer);
+	root->add_child(checklist_box);
+
+	root->add_child(memnew(HSeparator));
+
+	Label *chat_hdr = memnew(Label);
+	chat_hdr->set_text(TTR("Chat"));
+	root->add_child(chat_hdr);
+
+	chat_view = memnew(RichTextLabel);
+	chat_view->set_fit_content(false);
+	chat_view->set_scroll_active(true);
+	chat_view->set_selection_enabled(true);
+	chat_view->set_use_bbcode(false);
+	chat_view->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	chat_view->set_custom_minimum_size(Size2(0, 220));
+	root->add_child(chat_view);
+
+	input_edit = memnew(TextEdit);
+	input_edit->set_placeholder(TTR("Describe the game to create…"));
+	root->add_child(input_edit);
+
+	HBoxContainer *actions = memnew(HBoxContainer);
+	root->add_child(actions);
+
+	btn_send = memnew(Button);
+	btn_send->set_text(TTR("Send"));
+	btn_send->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	btn_send->connect(SceneStringName(pressed), callable_mp(this, &AIGameArchitectPanel::_on_send_pressed));
+	actions->add_child(btn_send);
 
 	btn_stop = memnew(Button);
 	btn_stop->set_text(TTR("Stop"));
+	btn_stop->set_disabled(true);
+	btn_stop->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	btn_stop->connect(SceneStringName(pressed), callable_mp(this, &AIGameArchitectPanel::_on_stop_pressed));
-	root->add_child(btn_stop);
+	actions->add_child(btn_stop);
 
-	Label *log_hdr = memnew(Label);
-	log_hdr->set_text(TTR("Agent log"));
-	root->add_child(log_hdr);
+	btn_clear = memnew(Button);
+	btn_clear->set_text(TTR("Clear"));
+	btn_clear->connect(SceneStringName(pressed), callable_mp(this, &AIGameArchitectPanel::_on_clear_pressed));
+	root->add_child(btn_clear);
 
-	log_label = memnew(RichTextLabel);
-	log_label->set_fit_content(false);
-	log_label->set_scroll_active(true);
-	log_label->set_selection_enabled(true);
-	log_label->set_use_bbcode(false);
-	log_label->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	log_label->set_custom_minimum_size(Size2(0, 160));
-	root->add_child(log_label);
+	Dictionary welcome;
+	welcome["role"] = "assistant";
+	welcome["kind"] = "status";
+	welcome["text"] = "Phase 2 ready. Save your Gemini API key, then describe a game. The agent will plan phases and call tools automatically.";
+	_append_chat_bubble(welcome);
 
-	_append_log("Phase 1 ready: tools + design system + orchestrator scaffold.");
+	_set_touch_min_sizes();
 }

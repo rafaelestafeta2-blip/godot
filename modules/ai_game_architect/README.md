@@ -2,13 +2,19 @@
 
 Modular editor module that adds an autonomous game-creation agent surface to Godot 4 without touching the Vulkan renderer core.
 
-## Phase 1 (this PR)
+## Phase 1
 
 - Design system factory → `res://ai_game_architect/design_system/base_game_theme.tres`
 - Structured tool-calling layer (`AIGameArchitectTools`)
 - HUD layout helpers + validation (`AIGameHUDBuilder`)
-- Orchestrator scaffold with Gemini function-calling payload (`AIGameOrchestrator`)
-- Touch-friendly editor dock (`AI Game Architect`)
+- Orchestrator + touch-friendly editor dock
+
+## Phase 2
+
+- Live Gemini `generateContent` loop with function calling (`AIGameGeminiClient`)
+- Automatic phase plan: Architecture → Scene/World → Mechanics → HUD Premium → Validation
+- Chat dock with agent state, checklist, and large touch targets
+- API key / model stored in `EditorSettings` (`ai_game_architect/*`)
 
 ## Tools (JSON / Gemini function calling)
 
@@ -30,14 +36,18 @@ Modular editor module that adds an autonomous game-creation agent surface to God
 2. Always apply `base_game_theme.tres` (dark glass, rounded, teal accent)
 3. Structure: `CanvasLayer` → `MarginContainer` (safe area) → containers / anchors
 
+## Usage
+
+1. Build editor with this module enabled
+2. Open dock **AI Game Architect**
+3. Paste Gemini API key → **Save settings**
+4. Describe a game → **Send**
+5. Watch phase checklist + tool calls until completion
+
 ## Build
 
 Editor target only (`config.py` gates on `env.editor_build`):
 
 ```bash
-scons platform=linuxbsd target=editor module_ai_game_architect_enabled=yes
+scons platform=linuxbsd target=editor module_ai_game_architect_enabled=yes accesskit=no
 ```
-
-## Phase 2 (next)
-
-Live Gemini HTTP tool loop, richer scene diffs, and mobile editor UX polish.
