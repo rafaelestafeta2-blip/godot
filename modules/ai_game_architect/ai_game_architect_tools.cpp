@@ -30,6 +30,8 @@
 
 #include "ai_game_architect_tools.h"
 
+#include "ai_game_asset_library.h"
+#include "ai_game_autocorrector.h"
 #include "ai_game_hud_builder.h"
 #include "ai_game_theme_factory.h"
 
@@ -259,6 +261,84 @@ Dictionary AIGameArchitectTools::get_tool_schemas() const {
 		params["properties"] = props;
 		add("validate_hud", "Validate HUD Controls against premium layout rules (no absolute positions, theme present).", params);
 	}
+	{
+		Dictionary props;
+		Dictionary genre;
+		genre["type"] = "string";
+		genre["description"] = "action_mobile | rpg_adventure | racing";
+		props["genre"] = genre;
+		Dictionary scene_path;
+		scene_path["type"] = "string";
+		props["scene_path"] = scene_path;
+		Dictionary save;
+		save["type"] = "boolean";
+		save["default"] = true;
+		props["save"] = save;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		Array req;
+		req.push_back("genre");
+		params["required"] = req;
+		add("apply_hud_template", "Instantiate a premium HUD template (CanvasLayer+SafeArea+containers+theme) for a genre.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("list_hud_templates", "List available HUD template genre ids.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("refresh_asset_library", "Scan the project and write/res://ai_game_architect/asset_library/catalog.json for reuse.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary kind;
+		kind["type"] = "string";
+		kind["description"] = "models_3d|materials|textures|audio|scenes|shaders|themes";
+		props["kind"] = kind;
+		Dictionary limit;
+		limit["type"] = "integer";
+		limit["default"] = 50;
+		props["limit"] = limit;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("list_reusable_assets", "List catalogued reusable project assets by kind.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary query;
+		query["type"] = "string";
+		props["query"] = query;
+		Dictionary limit;
+		limit["type"] = "integer";
+		limit["default"] = 12;
+		props["limit"] = limit;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		Array req;
+		req.push_back("query");
+		params["required"] = req;
+		add("suggest_assets_for_task", "Suggest existing project assets matching a gameplay/UI query.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary max_passes;
+		max_passes["type"] = "integer";
+		max_passes["default"] = 2;
+		props["max_passes"] = max_passes;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("run_autocorrect_cycle", "Read errors, inspect scene/HUD, capture preview, and auto-fix safe layout/theme issues.", params);
+	}
 
 	return schemas;
 }
@@ -291,6 +371,24 @@ Dictionary AIGameArchitectTools::call_tool(const String &p_name, const Dictionar
 	if (p_name == "validate_hud") {
 		return validate_hud(p_args.get("node_path", String()));
 	}
+	if (p_name == "apply_hud_template") {
+		return apply_hud_template(p_args.get("genre", String()), p_args.get("scene_path", String()), p_args.get("save", true));
+	}
+	if (p_name == "list_hud_templates") {
+		return list_hud_templates();
+	}
+	if (p_name == "refresh_asset_library") {
+		return refresh_asset_library();
+	}
+	if (p_name == "list_reusable_assets") {
+		return list_reusable_assets(p_args.get("kind", String()), p_args.get("limit", 50));
+	}
+	if (p_name == "suggest_assets_for_task") {
+		return suggest_assets_for_task(p_args.get("query", String()), p_args.get("limit", 12));
+	}
+	if (p_name == "run_autocorrect_cycle") {
+		return run_autocorrect_cycle(p_args.get("max_passes", 2));
+	}
 
 	Dictionary err;
 	err["ok"] = false;
@@ -318,6 +416,8 @@ void AIGameArchitectTools::_collect_filesystem(EditorFileSystemDirectory *p_dir,
 			bucket = "assets_3d";
 		} else if (ext == "ogg" || ext == "wav" || ext == "mp3") {
 			bucket = "audio";
+		} else if (ext == "gdshader" || ext == "glsl") {
+			bucket = "shaders";
 		} else if (ext == "tres" || ext == "theme" || ext == "res") {
 			if (path.containsn("theme") || ext == "theme") {
 				bucket = "themes";
@@ -345,6 +445,10 @@ Dictionary AIGameArchitectTools::inspect_project_files() {
 	out["audio"] = Array();
 	out["themes"] = Array();
 	out["resources"] = Array();
+	out["shaders"] = Array();
+	out["materials"] = Array();
+	out["textures"] = Array();
+	out["models_3d"] = Array();
 	out["other"] = Array();
 
 #ifdef TOOLS_ENABLED
@@ -355,7 +459,9 @@ Dictionary AIGameArchitectTools::inspect_project_files() {
 		return out;
 	}
 	_collect_filesystem(fs->get_filesystem(), out);
+	AIGameAssetLibrary::enrich_project_file_buckets(out);
 	out["project_name"] = ProjectSettings::get_singleton()->get_setting("application/config/name", "Unnamed");
+	out["asset_library_hint"] = "Call refresh_asset_library then list_reusable_assets/suggest_assets_for_task to reuse existing content.";
 #else
 	out["ok"] = false;
 	out["error"] = "editor_only";
@@ -903,6 +1009,71 @@ Dictionary AIGameArchitectTools::validate_hud(const String &p_node_path) {
 	return out;
 }
 
+Dictionary AIGameArchitectTools::apply_hud_template(const String &p_genre, const String &p_scene_path, bool p_save) {
+	ensure_design_system();
+	Dictionary tree = AIGameHUDBuilder::get_hud_template_tree(p_genre);
+	String path = p_scene_path;
+	if (path.is_empty()) {
+		path = String("res://ai_game_architect/hud_templates/") + AIGameHUDBuilder::genre_to_string(AIGameHUDBuilder::genre_from_string(p_genre)) + "_hud.tscn";
+	}
+	Dictionary created = create_or_update_scene(path, tree, p_save);
+	created["template_id"] = AIGameHUDBuilder::genre_to_string(AIGameHUDBuilder::genre_from_string(p_genre));
+	Dictionary auto_fix = run_autocorrect_cycle(1);
+	created["autocorrect"] = auto_fix;
+	return created;
+}
+
+Dictionary AIGameArchitectTools::list_hud_templates() {
+	Dictionary out;
+	out["ok"] = true;
+	PackedStringArray ids = AIGameHUDBuilder::list_hud_template_ids();
+	Array list;
+	for (int i = 0; i < ids.size(); i++) {
+		list.push_back(ids[i]);
+	}
+	out["templates"] = list;
+	out["count"] = list.size();
+	return out;
+}
+
+Dictionary AIGameArchitectTools::refresh_asset_library() {
+	Dictionary files = inspect_project_files();
+	Dictionary catalog = AIGameAssetLibrary::build_catalog(files);
+	Error err = AIGameAssetLibrary::save_catalog(catalog);
+	Dictionary out;
+	out["ok"] = err == OK || err == ERR_ALREADY_EXISTS;
+	out["code"] = err;
+	out["path"] = AIGameAssetLibrary::CATALOG_PATH;
+	out["count"] = catalog.get("count", 0);
+	out["kinds"] = AIGameAssetLibrary::kind_names();
+#ifdef TOOLS_ENABLED
+	if (out["ok"] && EditorInterface::get_singleton()) {
+		EditorInterface::get_singleton()->get_resource_filesystem()->update_file(AIGameAssetLibrary::CATALOG_PATH);
+	}
+#endif
+	return out;
+}
+
+Dictionary AIGameArchitectTools::list_reusable_assets(const String &p_kind, int p_limit) {
+	Dictionary catalog = AIGameAssetLibrary::load_catalog();
+	if (!(bool)catalog.get("ok", false)) {
+		refresh_asset_library();
+	}
+	return AIGameAssetLibrary::list_reusable_assets(p_kind, p_limit);
+}
+
+Dictionary AIGameArchitectTools::suggest_assets_for_task(const String &p_query, int p_limit) {
+	Dictionary catalog = AIGameAssetLibrary::load_catalog();
+	if (!(bool)catalog.get("ok", false)) {
+		refresh_asset_library();
+	}
+	return AIGameAssetLibrary::suggest_assets_for_task(p_query, p_limit);
+}
+
+Dictionary AIGameArchitectTools::run_autocorrect_cycle(int p_max_passes) {
+	return AIGameAutocorrector::run_cycle(Ref<AIGameArchitectTools>(this), p_max_passes);
+}
+
 void AIGameArchitectTools::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_tool_schemas"), &AIGameArchitectTools::get_tool_schemas);
 	ClassDB::bind_method(D_METHOD("call_tool", "name", "args"), &AIGameArchitectTools::call_tool);
@@ -915,4 +1086,10 @@ void AIGameArchitectTools::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("capture_viewport_preview", "save_path", "is_3d", "viewport_index"), &AIGameArchitectTools::capture_viewport_preview, DEFVAL(String()), DEFVAL(false), DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("ensure_design_system"), &AIGameArchitectTools::ensure_design_system);
 	ClassDB::bind_method(D_METHOD("validate_hud", "node_path"), &AIGameArchitectTools::validate_hud, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("apply_hud_template", "genre", "scene_path", "save"), &AIGameArchitectTools::apply_hud_template, DEFVAL(String()), DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("list_hud_templates"), &AIGameArchitectTools::list_hud_templates);
+	ClassDB::bind_method(D_METHOD("refresh_asset_library"), &AIGameArchitectTools::refresh_asset_library);
+	ClassDB::bind_method(D_METHOD("list_reusable_assets", "kind", "limit"), &AIGameArchitectTools::list_reusable_assets, DEFVAL(String()), DEFVAL(50));
+	ClassDB::bind_method(D_METHOD("suggest_assets_for_task", "query", "limit"), &AIGameArchitectTools::suggest_assets_for_task, DEFVAL(12));
+	ClassDB::bind_method(D_METHOD("run_autocorrect_cycle", "max_passes"), &AIGameArchitectTools::run_autocorrect_cycle, DEFVAL(2));
 }

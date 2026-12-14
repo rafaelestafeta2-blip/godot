@@ -44,9 +44,20 @@ protected:
 	static void _bind_methods();
 
 public:
+	enum class Genre {
+		ACTION_MOBILE = 0,
+		RPG_ADVENTURE = 1,
+		RACING = 2,
+	};
+
 	// Builds: CanvasLayer -> MarginContainer(safe) -> content root Control with theme.
 	static CanvasLayer *build_premium_hud_root(Node *p_parent, const String &p_name = "HUD", int p_layer = 20);
 	static Dictionary validate_control_layout(Control *p_control, bool p_recursive = true);
 	static bool is_layout_container_class(const String &p_class_name);
 	static Error apply_base_theme_to_control(Control *p_control);
+
+	static PackedStringArray list_hud_template_ids();
+	static Dictionary get_hud_template_tree(const String &p_genre);
+	static Genre genre_from_string(const String &p_genre);
+	static String genre_to_string(Genre p_genre);
 };

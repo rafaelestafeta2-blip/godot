@@ -88,6 +88,12 @@ public:
 	Dictionary capture_viewport_preview(const String &p_save_path = String(), bool p_is_3d = false, int p_viewport_index = 0);
 	Dictionary ensure_design_system();
 	Dictionary validate_hud(const String &p_node_path = String());
+	Dictionary apply_hud_template(const String &p_genre, const String &p_scene_path = String(), bool p_save = true);
+	Dictionary list_hud_templates();
+	Dictionary refresh_asset_library();
+	Dictionary list_reusable_assets(const String &p_kind = String(), int p_limit = 50);
+	Dictionary suggest_assets_for_task(const String &p_query, int p_limit = 12);
+	Dictionary run_autocorrect_cycle(int p_max_passes = 2);
 
 	AIGameArchitectTools();
 	~AIGameArchitectTools();

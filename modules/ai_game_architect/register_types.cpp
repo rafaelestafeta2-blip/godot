@@ -31,6 +31,8 @@
 #include "register_types.h"
 
 #include "ai_game_architect_tools.h"
+#include "ai_game_asset_library.h"
+#include "ai_game_autocorrector.h"
 #include "ai_game_gemini_client.h"
 #include "ai_game_hud_builder.h"
 #include "ai_game_orchestrator.h"
@@ -47,6 +49,8 @@ void initialize_ai_game_architect_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		GDREGISTER_CLASS(AIGameThemeFactory);
 		GDREGISTER_CLASS(AIGameHUDBuilder);
+		GDREGISTER_CLASS(AIGameAssetLibrary);
+		GDREGISTER_CLASS(AIGameAutocorrector);
 		GDREGISTER_CLASS(AIGameArchitectTools);
 		GDREGISTER_CLASS(AIGameOrchestrator);
 		GDREGISTER_CLASS(AIGameGeminiClient);

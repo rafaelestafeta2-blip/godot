@@ -128,11 +128,11 @@ void AIGameOrchestrator::_build_phase_checklist() {
 		d["done"] = false;
 		phase_checklist.push_back(d);
 	};
-	push("architecture", "1. Architecture", "Inspect project/scene and decide systems.");
-	push("scene_world", "2. Scene / World", "Create or update the world scene hierarchy.");
+	push("architecture", "1. Architecture", "Scan assets + inspect project/scene.");
+	push("scene_world", "2. Scene / World", "Reuse assets; create/update world hierarchy.");
 	push("mechanics", "3. Mechanics / Physics", "Write typed GDScript and attach it.");
-	push("hud_premium", "4. HUD Premium", "Build responsive HUD with the design system.");
-	push("test_fix", "5. Validation", "Read errors, capture preview, auto-correct.");
+	push("hud_premium", "4. HUD Premium", "Apply genre HUD templates with design system.");
+	push("test_fix", "5. Validation", "Autocorrect cycle: errors + scene/HUD + preview.");
 }
 
 void AIGameOrchestrator::_advance_phase_from_tool(const String &p_tool_name) {
@@ -163,14 +163,18 @@ void AIGameOrchestrator::_advance_phase_from_tool(const String &p_tool_name) {
 		phase = Phase::MECHANICS;
 		_set_agent_state(AgentState::WRITING_SCRIPT, p_tool_name);
 		mark_done("mechanics");
-	} else if (p_tool_name == "validate_hud") {
+	} else if (p_tool_name == "validate_hud" || p_tool_name == "apply_hud_template" || p_tool_name == "list_hud_templates") {
 		phase = Phase::HUD_PREMIUM;
 		_set_agent_state(AgentState::BUILDING_HUD, p_tool_name);
 		mark_done("hud_premium");
-	} else if (p_tool_name == "read_runtime_errors" || p_tool_name == "capture_viewport_preview") {
+	} else if (p_tool_name == "read_runtime_errors" || p_tool_name == "capture_viewport_preview" || p_tool_name == "run_autocorrect_cycle") {
 		phase = Phase::TEST_FIX;
 		_set_agent_state(AgentState::FIXING_ERRORS, p_tool_name);
 		mark_done("test_fix");
+	} else if (p_tool_name == "refresh_asset_library" || p_tool_name == "list_reusable_assets" || p_tool_name == "suggest_assets_for_task") {
+		phase = Phase::ARCHITECTURE;
+		_set_agent_state(AgentState::READING_SCENE, p_tool_name);
+		mark_done("architecture");
 	}
 
 	// If create_or_update_scene happens after mechanics, treat as HUD.
@@ -240,14 +244,37 @@ String AIGameOrchestrator::_build_system_instruction() const {
 			"You are an autonomous Godot 4.x game architect running inside the Godot editor.\n"
 			"Prefer TOOL CALLS over prose. Use only the provided functions.\n"
 			"Always follow this phase order:\n"
-			"1) Architecture: inspect_project_files, inspect_scene_tree, ensure_design_system\n"
-			"2) Scene/World: create_or_update_scene for gameplay world\n"
+			"1) Architecture: refresh_asset_library, inspect_project_files, suggest_assets_for_task, inspect_scene_tree, ensure_design_system\n"
+			"2) Scene/World: reuse catalog assets when possible; create_or_update_scene for gameplay world\n"
 			"3) Mechanics: write_gdscript (typed GDScript 2.0) + attach_script\n"
-			"4) HUD Premium: ensure_design_system, create_or_update_scene for CanvasLayer HUD using MarginContainer/HBox/VBox/anchors; never absolute Control positions; apply base_game_theme\n"
-			"5) Validation: read_runtime_errors, capture_viewport_preview, fix issues with tools\n"
+			"4) HUD Premium: prefer apply_hud_template(genre=action_mobile|rpg_adventure|racing). Never absolute Control positions; always base_game_theme + SafeArea MarginContainer\n"
+			"5) Validation: run_autocorrect_cycle (also auto-runs after mutations). Fix remaining issues with tools before finishing.\n"
+			"Do not claim completion while autocorrect reports unclean errors.\n"
 			"When finished, reply with a short summary and no further function calls.\n\n") +
 			AIGameThemeFactory::get_hud_ui_rules_text() +
 			"\nCurrent phase hint: " + phase_to_string(phase) + "\n";
+}
+
+bool AIGameOrchestrator::_is_mutating_tool(const String &p_name) const {
+	return p_name == "create_or_update_scene" ||
+			p_name == "write_gdscript" ||
+			p_name == "attach_script" ||
+			p_name == "apply_hud_template";
+}
+
+Dictionary AIGameOrchestrator::_run_post_tool_autocorrect(const String &p_tool_name) {
+	Dictionary report;
+	if (!tools.is_valid() || !_is_mutating_tool(p_tool_name)) {
+		report["skipped"] = true;
+		return report;
+	}
+	_set_agent_state(AgentState::FIXING_ERRORS, "Autocorrect after " + p_tool_name);
+	report = tools->run_autocorrect_cycle(2);
+	last_autocorrect_clean = report.get("clean", false);
+	_append_chat("assistant",
+			String(last_autocorrect_clean ? "Autocorrect clean after " : "Autocorrect found issues after ") + p_tool_name,
+			"status");
+	return report;
 }
 
 Array AIGameOrchestrator::_build_function_declarations() const {
@@ -320,6 +347,8 @@ Dictionary AIGameOrchestrator::start_chat(const String &p_user_message) {
 	brief = p_user_message.strip_edges();
 	phase = Phase::ARCHITECTURE;
 	turn_count = 0;
+	validation_retries = 0;
+	last_autocorrect_clean = false;
 	running = true;
 	last_error.clear();
 	last_assistant_text.clear();
@@ -329,9 +358,11 @@ Dictionary AIGameOrchestrator::start_chat(const String &p_user_message) {
 	_set_agent_state(AgentState::PLANNING, "Building phase checklist");
 
 	Dictionary boot = tools->ensure_design_system();
+	Dictionary assets = tools->refresh_asset_library();
 	Dictionary boot_entry;
 	boot_entry["action"] = "ensure_design_system";
 	boot_entry["result"] = boot;
+	boot_entry["asset_library"] = assets;
 	run_log.push_back(boot_entry);
 
 	String plan_text = "Plan:\n";
@@ -347,7 +378,7 @@ Dictionary AIGameOrchestrator::start_chat(const String &p_user_message) {
 	user_part["text"] = String(
 								 "User game request:\n") +
 			brief +
-			"\n\nExecute the phase plan with tools. Start with architecture inspection.";
+			"\n\nExecute the phase plan with tools. Start by refreshing/using the asset library, then architecture inspection. Prefer apply_hud_template for HUDs. Always finish with a clean run_autocorrect_cycle.";
 	Dictionary user_content;
 	user_content["role"] = "user";
 	Array user_parts;
@@ -529,6 +560,12 @@ Dictionary AIGameOrchestrator::handle_gemini_response(const String &p_json_body)
 				result["ok"] = false;
 				result["error"] = "tool_unavailable";
 			}
+			if (_is_mutating_tool(name) && tools.is_valid() && !result.has("autocorrect")) {
+				Dictionary auto_fix = _run_post_tool_autocorrect(name);
+				result["autocorrect"] = _truncate_tool_result(auto_fix);
+			} else if (name == "run_autocorrect_cycle") {
+				last_autocorrect_clean = result.get("clean", false);
+			}
 			result = _truncate_tool_result(result);
 
 			Dictionary exec;
@@ -584,7 +621,43 @@ Dictionary AIGameOrchestrator::handle_gemini_response(const String &p_json_body)
 		return out;
 	}
 
-	// No function calls → finished.
+	// No function calls → run final autocorrect gate before accepting completion.
+	Dictionary final_check;
+	if (tools.is_valid()) {
+		_set_agent_state(AgentState::FIXING_ERRORS, "Final autocorrect gate");
+		final_check = tools->run_autocorrect_cycle(2);
+		last_autocorrect_clean = final_check.get("clean", false);
+		_append_chat("assistant",
+				last_autocorrect_clean ? "Final autocorrect passed." : "Final autocorrect still reports issues.",
+				"status");
+	} else {
+		last_autocorrect_clean = true;
+	}
+
+	if (!last_autocorrect_clean && validation_retries < max_validation_retries && turn_count < max_turns) {
+		validation_retries++;
+		Dictionary user_fix;
+		user_fix["role"] = "user";
+		Dictionary part;
+		part["text"] = String("Autocorrect is not clean yet. Issues JSON:\n") +
+				JSON::stringify(_truncate_tool_result(final_check)) +
+				"\nUse tools (especially write_gdscript/create_or_update_scene/apply_hud_template/run_autocorrect_cycle) to fix remaining errors before finishing.";
+		Array parts;
+		parts.push_back(part);
+		user_fix["parts"] = parts;
+		gemini_contents.push_back(user_fix);
+		_set_agent_state(AgentState::WAITING_MODEL, "Validation retry " + itos(validation_retries));
+		out["ok"] = true;
+		out["done"] = false;
+		out["needs_another_request"] = true;
+		out["validation_retry"] = validation_retries;
+		out["autocorrect"] = _truncate_tool_result(final_check);
+		out["assistant_text"] = last_assistant_text;
+		out["phase"] = phase_to_string(phase);
+		out["turn"] = turn_count;
+		return out;
+	}
+
 	running = false;
 	phase = Phase::DONE;
 	for (int i = 0; i < phase_checklist.size(); i++) {
@@ -592,7 +665,7 @@ Dictionary AIGameOrchestrator::handle_gemini_response(const String &p_json_body)
 		d["done"] = true;
 		phase_checklist[i] = d;
 	}
-	_set_agent_state(AgentState::COMPLETED, "Gemini finished without more tool calls");
+	_set_agent_state(AgentState::COMPLETED, last_autocorrect_clean ? "Completed with clean autocorrect" : "Completed with remaining warnings");
 	emit_signal(SNAME("phase_changed"), phase_to_string(phase), phase_checklist);
 	if (last_assistant_text.is_empty()) {
 		_append_chat("assistant", "Done.", "message");
@@ -603,6 +676,8 @@ Dictionary AIGameOrchestrator::handle_gemini_response(const String &p_json_body)
 	out["needs_another_request"] = false;
 	out["executed"] = executed;
 	out["assistant_text"] = last_assistant_text;
+	out["autocorrect"] = _truncate_tool_result(final_check);
+	out["autocorrect_clean"] = last_autocorrect_clean;
 	out["phase"] = phase_to_string(phase);
 	out["turn"] = turn_count;
 	return out;

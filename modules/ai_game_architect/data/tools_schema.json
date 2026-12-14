@@ -1,95 +1,19 @@
 {
   "tools": [
-    {
-      "name": "inspect_project_files",
-      "description": "List scripts, scenes, 2D/3D assets, audio and themes in the open project.",
-      "parameters": { "type": "object", "properties": {} }
-    },
-    {
-      "name": "inspect_scene_tree",
-      "description": "Return hierarchy, types, key properties, signals and attached scripts for the current scene.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "root_path": { "type": "string" },
-          "include_children": { "type": "boolean", "default": true }
-        }
-      }
-    },
-    {
-      "name": "create_or_update_scene",
-      "description": "Create or update a .tscn from a typed node tree. Enforces premium HUD layout rules for Controls.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "scene_path": { "type": "string" },
-          "nodes_tree": { "type": "object" },
-          "save": { "type": "boolean", "default": true }
-        },
-        "required": ["scene_path", "nodes_tree"]
-      }
-    },
-    {
-      "name": "write_gdscript",
-      "description": "Write typed GDScript 2.0 source to disk and reload it.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "script_path": { "type": "string" },
-          "code": { "type": "string" }
-        },
-        "required": ["script_path", "code"]
-      }
-    },
-    {
-      "name": "attach_script",
-      "description": "Attach an existing script resource to a node in the edited scene.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "node_path": { "type": "string" },
-          "script_path": { "type": "string" }
-        },
-        "required": ["node_path", "script_path"]
-      }
-    },
-    {
-      "name": "read_runtime_errors",
-      "description": "Return captured Godot errors/warnings for agent self-correction.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "limit": { "type": "integer", "default": 50 },
-          "clear": { "type": "boolean", "default": false }
-        }
-      }
-    },
-    {
-      "name": "capture_viewport_preview",
-      "description": "Capture the current 2D/3D editor viewport image for visual validation.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "save_path": { "type": "string" },
-          "is_3d": { "type": "boolean", "default": false },
-          "viewport_index": { "type": "integer", "default": 0 }
-        }
-      }
-    },
-    {
-      "name": "ensure_design_system",
-      "description": "Write base_game_theme.tres and HUD rules into res://ai_game_architect/design_system/.",
-      "parameters": { "type": "object", "properties": {} }
-    },
-    {
-      "name": "validate_hud",
-      "description": "Validate HUD Controls against premium layout rules.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "node_path": { "type": "string" }
-        }
-      }
-    }
+    { "name": "inspect_project_files", "description": "List scripts, scenes, assets, materials, textures, models.", "parameters": { "type": "object", "properties": {} } },
+    { "name": "inspect_scene_tree", "description": "Return hierarchy, types, properties, signals and scripts.", "parameters": { "type": "object", "properties": { "root_path": { "type": "string" }, "include_children": { "type": "boolean", "default": true } } } },
+    { "name": "create_or_update_scene", "description": "Create/update .tscn from typed node tree.", "parameters": { "type": "object", "properties": { "scene_path": { "type": "string" }, "nodes_tree": { "type": "object" }, "save": { "type": "boolean", "default": true } }, "required": ["scene_path", "nodes_tree"] } },
+    { "name": "write_gdscript", "description": "Write typed GDScript 2.0 and reload.", "parameters": { "type": "object", "properties": { "script_path": { "type": "string" }, "code": { "type": "string" } }, "required": ["script_path", "code"] } },
+    { "name": "attach_script", "description": "Attach script to edited-scene node.", "parameters": { "type": "object", "properties": { "node_path": { "type": "string" }, "script_path": { "type": "string" } }, "required": ["node_path", "script_path"] } },
+    { "name": "read_runtime_errors", "description": "Return captured Godot errors/warnings.", "parameters": { "type": "object", "properties": { "limit": { "type": "integer", "default": 50 }, "clear": { "type": "boolean", "default": false } } } },
+    { "name": "capture_viewport_preview", "description": "Capture 2D/3D editor viewport PNG.", "parameters": { "type": "object", "properties": { "save_path": { "type": "string" }, "is_3d": { "type": "boolean", "default": false }, "viewport_index": { "type": "integer", "default": 0 } } } },
+    { "name": "ensure_design_system", "description": "Install base_game_theme.tres + HUD rules.", "parameters": { "type": "object", "properties": {} } },
+    { "name": "validate_hud", "description": "Validate HUD layout rules.", "parameters": { "type": "object", "properties": { "node_path": { "type": "string" } } } },
+    { "name": "apply_hud_template", "description": "Instantiate genre HUD template with design system.", "parameters": { "type": "object", "properties": { "genre": { "type": "string" }, "scene_path": { "type": "string" }, "save": { "type": "boolean", "default": true } }, "required": ["genre"] } },
+    { "name": "list_hud_templates", "description": "List HUD template ids.", "parameters": { "type": "object", "properties": {} } },
+    { "name": "refresh_asset_library", "description": "Scan project and write asset catalog JSON.", "parameters": { "type": "object", "properties": {} } },
+    { "name": "list_reusable_assets", "description": "List catalog assets by kind.", "parameters": { "type": "object", "properties": { "kind": { "type": "string" }, "limit": { "type": "integer", "default": 50 } } } },
+    { "name": "suggest_assets_for_task", "description": "Suggest reusable assets for a query.", "parameters": { "type": "object", "properties": { "query": { "type": "string" }, "limit": { "type": "integer", "default": 12 } }, "required": ["query"] } },
+    { "name": "run_autocorrect_cycle", "description": "Errors + scene/HUD inspect + preview + safe auto-fixes.", "parameters": { "type": "object", "properties": { "max_passes": { "type": "integer", "default": 2 } } } }
   ]
 }

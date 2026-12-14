@@ -74,9 +74,15 @@ private:
 	bool running = false;
 	int turn_count = 0;
 	int max_turns = 24;
+	int validation_retries = 0;
+	int max_validation_retries = 3;
+	bool last_autocorrect_clean = false;
 	String last_error;
 	String last_assistant_text;
 	String status_detail;
+
+	bool _is_mutating_tool(const String &p_name) const;
+	Dictionary _run_post_tool_autocorrect(const String &p_tool_name);
 
 	String _build_system_instruction() const;
 	Array _build_function_declarations() const;
