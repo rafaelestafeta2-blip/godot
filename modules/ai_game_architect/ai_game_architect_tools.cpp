@@ -1,0 +1,918 @@
+/**************************************************************************/
+/*  ai_game_architect_tools.cpp                                           */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "ai_game_architect_tools.h"
+
+#include "ai_game_hud_builder.h"
+#include "ai_game_theme_factory.h"
+
+#include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/image.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
+#include "core/object/class_db.h"
+#include "core/os/mutex.h"
+#include "core/os/os.h"
+#include "scene/gui/control.h"
+#include "scene/main/node.h"
+#include "scene/main/viewport.h"
+#include "scene/resources/packed_scene.h"
+#include "scene/resources/texture.h"
+
+#ifdef TOOLS_ENABLED
+#include "editor/editor_interface.h"
+#include "editor/editor_node.h"
+#include "editor/file_system/editor_file_system.h"
+#include "modules/gdscript/gdscript.h"
+#endif
+
+ErrorHandlerList AIGameArchitectTools::error_handler;
+bool AIGameArchitectTools::error_handler_installed = false;
+LocalVector<AIGameArchitectTools::CapturedError> AIGameArchitectTools::captured_errors;
+Mutex AIGameArchitectTools::error_mutex;
+
+void AIGameArchitectTools::_error_handler_cb(void *, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_errorexp, bool, ErrorHandlerType p_type) {
+	CapturedError err;
+	err.function = String::utf8(p_func);
+	err.file = String::utf8(p_file);
+	err.line = p_line;
+	err.error = String::utf8(p_error);
+	err.explanation = String::utf8(p_errorexp);
+	switch (p_type) {
+		case ERR_HANDLER_ERROR:
+			err.type = "error";
+			break;
+		case ERR_HANDLER_WARNING:
+			err.type = "warning";
+			break;
+		case ERR_HANDLER_SCRIPT:
+			err.type = "script";
+			break;
+		case ERR_HANDLER_SHADER:
+			err.type = "shader";
+			break;
+		default:
+			err.type = "other";
+			break;
+	}
+	err.ticks_msec = OS::get_singleton()->get_ticks_msec();
+
+	MutexLock lock(error_mutex);
+	captured_errors.push_back(err);
+	if (captured_errors.size() > 500) {
+		captured_errors.remove_at(0);
+	}
+}
+
+void AIGameArchitectTools::initialize_error_capture() {
+	if (error_handler_installed) {
+		return;
+	}
+	error_handler.errfunc = _error_handler_cb;
+	error_handler.userdata = nullptr;
+	add_error_handler(&error_handler);
+	error_handler_installed = true;
+}
+
+void AIGameArchitectTools::finalize_error_capture() {
+	if (!error_handler_installed) {
+		return;
+	}
+	remove_error_handler(&error_handler);
+	error_handler_installed = false;
+	MutexLock lock(error_mutex);
+	captured_errors.clear();
+}
+
+AIGameArchitectTools::AIGameArchitectTools() {
+	initialize_error_capture();
+}
+
+AIGameArchitectTools::~AIGameArchitectTools() {
+}
+
+Dictionary AIGameArchitectTools::get_tool_schemas() const {
+	Dictionary schemas;
+
+	auto add = [&](const String &name, const String &description, const Dictionary &parameters) {
+		Dictionary d;
+		d["name"] = name;
+		d["description"] = description;
+		d["parameters"] = parameters;
+		schemas[name] = d;
+	};
+
+	{
+		Dictionary props;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("inspect_project_files", "List scripts, scenes, 2D/3D assets, audio and themes in the open project.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary root_path;
+		root_path["type"] = "string";
+		root_path["description"] = "Optional NodePath under the edited scene root.";
+		props["root_path"] = root_path;
+		Dictionary include_children;
+		include_children["type"] = "boolean";
+		include_children["default"] = true;
+		props["include_children"] = include_children;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("inspect_scene_tree", "Return hierarchy, types, key properties, signals and attached scripts for the current scene.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary scene_path;
+		scene_path["type"] = "string";
+		props["scene_path"] = scene_path;
+		Dictionary nodes_tree;
+		nodes_tree["type"] = "object";
+		nodes_tree["description"] = "Recursive node descriptor: name, type, properties, children[].";
+		props["nodes_tree"] = nodes_tree;
+		Dictionary save;
+		save["type"] = "boolean";
+		save["default"] = true;
+		props["save"] = save;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		Array required_scene;
+		required_scene.push_back("scene_path");
+		required_scene.push_back("nodes_tree");
+		params["required"] = required_scene;
+		add("create_or_update_scene", "Create or update a .tscn from a typed node tree. Enforces premium HUD layout rules for Controls.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary script_path;
+		script_path["type"] = "string";
+		props["script_path"] = script_path;
+		Dictionary code;
+		code["type"] = "string";
+		props["code"] = code;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		Array required_script;
+		required_script.push_back("script_path");
+		required_script.push_back("code");
+		params["required"] = required_script;
+		add("write_gdscript", "Write typed GDScript 2.0 source to disk and reload it.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary node_path;
+		node_path["type"] = "string";
+		props["node_path"] = node_path;
+		Dictionary script_path;
+		script_path["type"] = "string";
+		props["script_path"] = script_path;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		Array required_attach;
+		required_attach.push_back("node_path");
+		required_attach.push_back("script_path");
+		params["required"] = required_attach;
+		add("attach_script", "Attach an existing script resource to a node in the edited scene.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary limit;
+		limit["type"] = "integer";
+		limit["default"] = 50;
+		props["limit"] = limit;
+		Dictionary clear;
+		clear["type"] = "boolean";
+		clear["default"] = false;
+		props["clear"] = clear;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("read_runtime_errors", "Return captured Godot errors/warnings for agent self-correction.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary save_path;
+		save_path["type"] = "string";
+		props["save_path"] = save_path;
+		Dictionary is_3d;
+		is_3d["type"] = "boolean";
+		is_3d["default"] = false;
+		props["is_3d"] = is_3d;
+		Dictionary viewport_index;
+		viewport_index["type"] = "integer";
+		viewport_index["default"] = 0;
+		props["viewport_index"] = viewport_index;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("capture_viewport_preview", "Capture the current 2D/3D editor viewport image for visual validation.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("ensure_design_system", "Write base_game_theme.tres and HUD rules into res://ai_game_architect/design_system/.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary node_path;
+		node_path["type"] = "string";
+		props["node_path"] = node_path;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("validate_hud", "Validate HUD Controls against premium layout rules (no absolute positions, theme present).", params);
+	}
+
+	return schemas;
+}
+
+Dictionary AIGameArchitectTools::call_tool(const String &p_name, const Dictionary &p_args) {
+	if (p_name == "inspect_project_files") {
+		return inspect_project_files();
+	}
+	if (p_name == "inspect_scene_tree") {
+		return inspect_scene_tree(p_args.get("root_path", String()), p_args.get("include_children", true));
+	}
+	if (p_name == "create_or_update_scene") {
+		return create_or_update_scene(p_args.get("scene_path", String()), p_args.get("nodes_tree", Dictionary()), p_args.get("save", true));
+	}
+	if (p_name == "write_gdscript") {
+		return write_gdscript(p_args.get("script_path", String()), p_args.get("code", String()));
+	}
+	if (p_name == "attach_script") {
+		return attach_script(p_args.get("node_path", String()), p_args.get("script_path", String()));
+	}
+	if (p_name == "read_runtime_errors") {
+		return read_runtime_errors(p_args.get("limit", 50), p_args.get("clear", false));
+	}
+	if (p_name == "capture_viewport_preview") {
+		return capture_viewport_preview(p_args.get("save_path", String()), p_args.get("is_3d", false), p_args.get("viewport_index", 0));
+	}
+	if (p_name == "ensure_design_system") {
+		return ensure_design_system();
+	}
+	if (p_name == "validate_hud") {
+		return validate_hud(p_args.get("node_path", String()));
+	}
+
+	Dictionary err;
+	err["ok"] = false;
+	err["error"] = "unknown_tool";
+	err["tool"] = p_name;
+	return err;
+}
+
+#ifdef TOOLS_ENABLED
+void AIGameArchitectTools::_collect_filesystem(EditorFileSystemDirectory *p_dir, Dictionary &r_out) const {
+	if (!p_dir) {
+		return;
+	}
+	for (int i = 0; i < p_dir->get_file_count(); i++) {
+		const String path = p_dir->get_file_path(i);
+		const String ext = path.get_extension().to_lower();
+		String bucket = "other";
+		if (ext == "gd" || ext == "cs") {
+			bucket = "scripts";
+		} else if (ext == "tscn" || ext == "scn") {
+			bucket = "scenes";
+		} else if (ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "webp" || ext == "svg") {
+			bucket = "assets_2d";
+		} else if (ext == "glb" || ext == "gltf" || ext == "obj" || ext == "fbx" || ext == "dae") {
+			bucket = "assets_3d";
+		} else if (ext == "ogg" || ext == "wav" || ext == "mp3") {
+			bucket = "audio";
+		} else if (ext == "tres" || ext == "theme" || ext == "res") {
+			if (path.containsn("theme") || ext == "theme") {
+				bucket = "themes";
+			} else {
+				bucket = "resources";
+			}
+		}
+		Array list = r_out.get(bucket, Array());
+		list.push_back(path);
+		r_out[bucket] = list;
+	}
+	for (int i = 0; i < p_dir->get_subdir_count(); i++) {
+		_collect_filesystem(p_dir->get_subdir(i), r_out);
+	}
+}
+#endif
+
+Dictionary AIGameArchitectTools::inspect_project_files() {
+	Dictionary out;
+	out["ok"] = true;
+	out["scripts"] = Array();
+	out["scenes"] = Array();
+	out["assets_2d"] = Array();
+	out["assets_3d"] = Array();
+	out["audio"] = Array();
+	out["themes"] = Array();
+	out["resources"] = Array();
+	out["other"] = Array();
+
+#ifdef TOOLS_ENABLED
+	EditorFileSystem *fs = EditorInterface::get_singleton()->get_resource_filesystem();
+	if (!fs) {
+		out["ok"] = false;
+		out["error"] = "filesystem_unavailable";
+		return out;
+	}
+	_collect_filesystem(fs->get_filesystem(), out);
+	out["project_name"] = ProjectSettings::get_singleton()->get_setting("application/config/name", "Unnamed");
+#else
+	out["ok"] = false;
+	out["error"] = "editor_only";
+#endif
+	return out;
+}
+
+Dictionary AIGameArchitectTools::_inspect_node(Node *p_node, bool p_include_children) const {
+	Dictionary d;
+	if (!p_node) {
+		return d;
+	}
+	d["name"] = p_node->get_name();
+	d["type"] = p_node->get_class();
+	d["path"] = String(p_node->get_path());
+	d["owner"] = p_node->get_owner() ? String(p_node->get_owner()->get_path()) : String();
+
+	Variant script_var = p_node->get_script();
+	if (script_var.get_type() != Variant::NIL) {
+		Ref<Script> script = script_var;
+		if (script.is_valid()) {
+			d["script"] = script->get_path();
+		}
+	}
+
+	Dictionary props;
+	List<PropertyInfo> plist;
+	p_node->get_property_list(&plist);
+	int kept = 0;
+	for (const PropertyInfo &pi : plist) {
+		if (!(pi.usage & PROPERTY_USAGE_EDITOR)) {
+			continue;
+		}
+		if (pi.name == "script" || pi.name.begins_with("metadata/")) {
+			continue;
+		}
+		// Keep a focused subset so the agent prompt stays within budget.
+		const bool interesting = pi.name == "position" || pi.name == "rotation" || pi.name == "scale" ||
+				pi.name == "visible" || pi.name == "modulate" || pi.name == "size" ||
+				pi.name == "anchors_preset" || pi.name.begins_with("anchor_") || pi.name.begins_with("offset_") ||
+				pi.name == "text" || pi.name == "theme" || pi.name == "theme_type_variation" ||
+				pi.name == "collision_layer" || pi.name == "collision_mask" ||
+				pi.name == "layer" || pi.name == "current" || pi.name == "fov";
+		if (!interesting) {
+			continue;
+		}
+		props[pi.name] = p_node->get(pi.name);
+		kept++;
+		if (kept >= 40) {
+			break;
+		}
+	}
+	d["properties"] = props;
+
+	Array signals;
+	List<Connection> conns;
+	p_node->get_all_signal_connections(&conns);
+	for (const Connection &c : conns) {
+		Dictionary sd;
+		sd["signal"] = String(c.signal.get_name());
+		Object *target = c.callable.get_object();
+		sd["target"] = target ? String(target->get_class()) : String();
+		Node *tn = Object::cast_to<Node>(target);
+		if (tn) {
+			sd["target_path"] = String(tn->get_path());
+		}
+		sd["method"] = String(c.callable.get_method());
+		signals.push_back(sd);
+	}
+	d["signals"] = signals;
+
+	if (p_include_children) {
+		Array children;
+		for (int i = 0; i < p_node->get_child_count(); i++) {
+			children.push_back(_inspect_node(p_node->get_child(i), true));
+		}
+		d["children"] = children;
+	}
+	return d;
+}
+
+Dictionary AIGameArchitectTools::inspect_scene_tree(const String &p_root_path, bool p_include_children) {
+	Dictionary out;
+#ifdef TOOLS_ENABLED
+	Node *root = EditorInterface::get_singleton()->get_edited_scene_root();
+	if (!root) {
+		out["ok"] = false;
+		out["error"] = "no_edited_scene";
+		return out;
+	}
+	Node *target = root;
+	if (!p_root_path.is_empty()) {
+		target = root->get_node_or_null(NodePath(p_root_path));
+		if (!target) {
+			out["ok"] = false;
+			out["error"] = "node_not_found";
+			out["root_path"] = p_root_path;
+			return out;
+		}
+	}
+	out["ok"] = true;
+	out["scene_file_path"] = root->get_scene_file_path();
+	out["tree"] = _inspect_node(target, p_include_children);
+#else
+	out["ok"] = false;
+	out["error"] = "editor_only";
+#endif
+	return out;
+}
+
+void AIGameArchitectTools::_apply_properties(Object *p_obj, const Dictionary &p_props, bool p_is_control, Array &r_ui_violations) const {
+	ERR_FAIL_NULL(p_obj);
+	Array keys = p_props.keys();
+	for (int i = 0; i < keys.size(); i++) {
+		const String key = keys[i];
+		Variant value = p_props[key];
+
+		if (p_is_control && (key == "position" || key == "global_position")) {
+			Dictionary v;
+			v["property"] = key;
+			v["rule"] = "no_absolute_position";
+			v["detail"] = "Rejected absolute Control position. Use anchors_preset / containers.";
+			r_ui_violations.push_back(v);
+			continue;
+		}
+
+		if (key == "anchors_preset" && p_is_control) {
+			Control *c = Object::cast_to<Control>(p_obj);
+			if (c) {
+				c->set_anchors_and_offsets_preset((Control::LayoutPreset)(int)value);
+				continue;
+			}
+		}
+
+		if (key == "theme" && value.get_type() == Variant::STRING) {
+			Ref<Resource> res = ResourceLoader::load(value);
+			p_obj->set(key, res);
+			continue;
+		}
+
+		p_obj->set(key, value);
+	}
+}
+
+Node *AIGameArchitectTools::_create_node_from_dict(const Dictionary &p_desc, Node *p_parent, Node *p_owner, Array &r_ui_violations) const {
+	const String type_name = p_desc.get("type", "Node");
+	const String node_name = p_desc.get("name", type_name);
+
+	if (!ClassDB::class_exists(type_name) || !ClassDB::can_instantiate(type_name)) {
+		Dictionary v;
+		v["rule"] = "invalid_type";
+		v["type"] = type_name;
+		r_ui_violations.push_back(v);
+		return nullptr;
+	}
+
+	Object *obj = ClassDB::instantiate(type_name);
+	Node *node = Object::cast_to<Node>(obj);
+	if (!node) {
+		memdelete(obj);
+		Dictionary v;
+		v["rule"] = "not_a_node";
+		v["type"] = type_name;
+		r_ui_violations.push_back(v);
+		return nullptr;
+	}
+	node->set_name(node_name);
+
+	Control *control = Object::cast_to<Control>(node);
+	if (control) {
+		// Default to full-rect for root-like Controls unless specified.
+		if (!p_desc.has("properties") || !Dictionary(p_desc["properties"]).has("anchors_preset")) {
+			if (type_name == "Control" || type_name == "MarginContainer" || type_name == "ColorRect") {
+				control->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+			}
+		}
+		AIGameHUDBuilder::apply_base_theme_to_control(control);
+	}
+
+	if (p_desc.has("properties")) {
+		_apply_properties(node, p_desc["properties"], control != nullptr, r_ui_violations);
+	}
+
+	if (p_parent) {
+		p_parent->add_child(node);
+		node->set_owner(p_owner ? p_owner : p_parent);
+	}
+
+	if (p_desc.has("script")) {
+		const String script_path = p_desc["script"];
+		if (!script_path.is_empty() && ResourceLoader::exists(script_path)) {
+			Ref<Script> script = ResourceLoader::load(script_path);
+			node->set_script(script);
+		}
+	}
+
+	if (p_desc.has("children")) {
+		Array children = p_desc["children"];
+		for (int i = 0; i < children.size(); i++) {
+			Dictionary child_desc = children[i];
+			_create_node_from_dict(child_desc, node, p_owner ? p_owner : node, r_ui_violations);
+		}
+	}
+
+	return node;
+}
+
+Error AIGameArchitectTools::_ensure_parent_dirs(const String &p_path) const {
+	const String base = p_path.get_base_dir();
+	if (base.is_empty() || base == "res://" || base == "user://") {
+		return OK;
+	}
+	return DirAccess::make_dir_recursive_absolute(base);
+}
+
+Dictionary AIGameArchitectTools::create_or_update_scene(const String &p_scene_path, const Dictionary &p_nodes_tree, bool p_save) {
+	Dictionary out;
+	Array ui_violations;
+
+	if (p_scene_path.is_empty() || p_nodes_tree.is_empty()) {
+		out["ok"] = false;
+		out["error"] = "missing_args";
+		return out;
+	}
+
+	// Auto-ensure design system before building UI-heavy scenes.
+	ensure_design_system();
+
+	Node *root = _create_node_from_dict(p_nodes_tree, nullptr, nullptr, ui_violations);
+	if (!root) {
+		out["ok"] = false;
+		out["error"] = "failed_to_build_tree";
+		out["ui_violations"] = ui_violations;
+		return out;
+	}
+	root->set_owner(root);
+
+	// Re-parent children owners.
+	List<Node *> stack;
+	stack.push_back(root);
+	while (!stack.is_empty()) {
+		Node *n = stack.front()->get();
+		stack.pop_front();
+		for (int i = 0; i < n->get_child_count(); i++) {
+			Node *c = n->get_child(i);
+			c->set_owner(root);
+			stack.push_back(c);
+		}
+	}
+
+	if (p_save) {
+		Error dir_err = _ensure_parent_dirs(p_scene_path);
+		if (dir_err != OK && dir_err != ERR_ALREADY_EXISTS) {
+			out["ok"] = false;
+			out["error"] = "cant_create_dirs";
+			memdelete(root);
+			return out;
+		}
+		Ref<PackedScene> packed;
+		packed.instantiate();
+		Error pack_err = packed->pack(root);
+		if (pack_err != OK) {
+			out["ok"] = false;
+			out["error"] = "pack_failed";
+			out["code"] = pack_err;
+			memdelete(root);
+			return out;
+		}
+		Error save_err = ResourceSaver::save(packed, p_scene_path);
+		if (save_err != OK) {
+			out["ok"] = false;
+			out["error"] = "save_failed";
+			out["code"] = save_err;
+			memdelete(root);
+			return out;
+		}
+#ifdef TOOLS_ENABLED
+		if (EditorInterface::get_singleton()) {
+			EditorInterface::get_singleton()->get_resource_filesystem()->update_file(p_scene_path);
+			EditorInterface::get_singleton()->open_scene_from_path(p_scene_path);
+		}
+#endif
+	}
+
+#ifdef TOOLS_ENABLED
+	Control *as_control = Object::cast_to<Control>(root);
+	if (as_control) {
+		Dictionary validation = AIGameHUDBuilder::validate_control_layout(as_control, true);
+		out["hud_validation"] = validation;
+	}
+#endif
+
+	out["ok"] = ui_violations.is_empty();
+	out["scene_path"] = p_scene_path;
+	out["root_type"] = root->get_class();
+	out["root_name"] = String(root->get_name());
+	out["ui_violations"] = ui_violations;
+
+	if (!p_save) {
+		memdelete(root);
+	} else {
+		// PackedScene owns a duplicate; free the working tree.
+		memdelete(root);
+	}
+	return out;
+}
+
+Dictionary AIGameArchitectTools::write_gdscript(const String &p_script_path, const String &p_code) {
+	Dictionary out;
+	if (p_script_path.is_empty()) {
+		out["ok"] = false;
+		out["error"] = "missing_path";
+		return out;
+	}
+	if (!p_script_path.ends_with(".gd")) {
+		out["ok"] = false;
+		out["error"] = "expected_gd_extension";
+		return out;
+	}
+
+	Error dir_err = _ensure_parent_dirs(p_script_path);
+	if (dir_err != OK && dir_err != ERR_ALREADY_EXISTS) {
+		out["ok"] = false;
+		out["error"] = "cant_create_dirs";
+		return out;
+	}
+
+	Ref<FileAccess> f = FileAccess::open(p_script_path, FileAccess::WRITE);
+	if (f.is_null()) {
+		out["ok"] = false;
+		out["error"] = "cant_write";
+		return out;
+	}
+	f->store_string(p_code);
+	f.unref();
+
+#ifdef MODULE_GDSCRIPT_ENABLED
+	Ref<GDScript> script;
+	script.instantiate();
+	script->set_path(p_script_path, true);
+	script->set_source_code(p_code);
+	Error reload_err = script->reload(true);
+	out["reload_ok"] = reload_err == OK;
+	out["reload_code"] = reload_err;
+	if (reload_err == OK) {
+		ResourceSaver::save(script, p_script_path);
+	} else {
+		out["ok"] = false;
+		out["error"] = "gdscript_reload_failed";
+		out["script_path"] = p_script_path;
+		return out;
+	}
+#else
+	out["reload_ok"] = false;
+#endif
+
+#ifdef TOOLS_ENABLED
+	if (EditorInterface::get_singleton()) {
+		EditorInterface::get_singleton()->get_resource_filesystem()->update_file(p_script_path);
+	}
+#endif
+
+	out["ok"] = true;
+	out["script_path"] = p_script_path;
+	out["bytes"] = p_code.length();
+	return out;
+}
+
+Dictionary AIGameArchitectTools::attach_script(const String &p_node_path, const String &p_script_path) {
+	Dictionary out;
+#ifdef TOOLS_ENABLED
+	Node *root = EditorInterface::get_singleton()->get_edited_scene_root();
+	if (!root) {
+		out["ok"] = false;
+		out["error"] = "no_edited_scene";
+		return out;
+	}
+	Node *node = root->get_node_or_null(NodePath(p_node_path));
+	if (!node) {
+		// Also allow absolute-ish paths from scene root name.
+		if (p_node_path == String(root->get_name()) || p_node_path == ".") {
+			node = root;
+		}
+	}
+	if (!node) {
+		out["ok"] = false;
+		out["error"] = "node_not_found";
+		out["node_path"] = p_node_path;
+		return out;
+	}
+	if (!ResourceLoader::exists(p_script_path)) {
+		out["ok"] = false;
+		out["error"] = "script_missing";
+		out["script_path"] = p_script_path;
+		return out;
+	}
+	Ref<Script> script = ResourceLoader::load(p_script_path);
+	if (script.is_null()) {
+		out["ok"] = false;
+		out["error"] = "script_load_failed";
+		return out;
+	}
+	node->set_script(script);
+	EditorInterface::get_singleton()->mark_scene_as_unsaved();
+	out["ok"] = true;
+	out["node_path"] = String(node->get_path());
+	out["script_path"] = p_script_path;
+#else
+	out["ok"] = false;
+	out["error"] = "editor_only";
+#endif
+	return out;
+}
+
+Dictionary AIGameArchitectTools::read_runtime_errors(int p_limit, bool p_clear) {
+	Dictionary out;
+	Array errors;
+	MutexLock lock(error_mutex);
+	const int start = MAX(0, (int)captured_errors.size() - p_limit);
+	for (int i = start; i < (int)captured_errors.size(); i++) {
+		const CapturedError &e = captured_errors[i];
+		Dictionary d;
+		d["type"] = e.type;
+		d["function"] = e.function;
+		d["file"] = e.file;
+		d["line"] = e.line;
+		d["error"] = e.error;
+		d["explanation"] = e.explanation;
+		d["ticks_msec"] = e.ticks_msec;
+		errors.push_back(d);
+	}
+	if (p_clear) {
+		captured_errors.clear();
+	}
+	out["ok"] = true;
+	out["count"] = errors.size();
+	out["errors"] = errors;
+	return out;
+}
+
+Dictionary AIGameArchitectTools::capture_viewport_preview(const String &p_save_path, bool p_is_3d, int p_viewport_index) {
+	Dictionary out;
+#ifdef TOOLS_ENABLED
+	SubViewport *vp = nullptr;
+	if (p_is_3d) {
+		vp = EditorInterface::get_singleton()->get_editor_viewport_3d(p_viewport_index);
+	} else {
+		vp = EditorInterface::get_singleton()->get_editor_viewport_2d();
+	}
+	if (!vp) {
+		out["ok"] = false;
+		out["error"] = "viewport_unavailable";
+		return out;
+	}
+	Ref<ViewportTexture> tex = vp->get_texture();
+	if (tex.is_null()) {
+		out["ok"] = false;
+		out["error"] = "texture_unavailable";
+		return out;
+	}
+	Ref<Image> img = tex->get_image();
+	if (img.is_null() || img->is_empty()) {
+		out["ok"] = false;
+		out["error"] = "empty_image";
+		return out;
+	}
+
+	String save_path = p_save_path;
+	if (save_path.is_empty()) {
+		save_path = String("res://ai_game_architect/previews/viewport_") + itos(OS::get_singleton()->get_ticks_msec()) + ".png";
+	}
+	_ensure_parent_dirs(save_path);
+	Error err = img->save_png(save_path);
+	out["ok"] = err == OK;
+	out["path"] = save_path;
+	out["width"] = img->get_width();
+	out["height"] = img->get_height();
+	if (err != OK) {
+		out["error"] = "save_png_failed";
+		out["code"] = err;
+	}
+#ifdef TOOLS_ENABLED
+	else if (EditorInterface::get_singleton()) {
+		EditorInterface::get_singleton()->get_resource_filesystem()->update_file(save_path);
+	}
+#endif
+#else
+	out["ok"] = false;
+	out["error"] = "editor_only";
+#endif
+	return out;
+}
+
+Dictionary AIGameArchitectTools::ensure_design_system() {
+	Dictionary out;
+	Error err = AIGameThemeFactory::ensure_design_system_on_disk();
+	out["ok"] = err == OK || err == ERR_ALREADY_EXISTS;
+	out["theme_path"] = AIGameThemeFactory::THEME_PATH;
+	out["rules_path"] = AIGameThemeFactory::HUD_RULES_PATH;
+	out["code"] = err;
+	out["tokens"] = AIGameThemeFactory::get_design_tokens();
+#ifdef TOOLS_ENABLED
+	if (out["ok"] && EditorInterface::get_singleton()) {
+		EditorInterface::get_singleton()->get_resource_filesystem()->scan_changes();
+	}
+#endif
+	return out;
+}
+
+Dictionary AIGameArchitectTools::validate_hud(const String &p_node_path) {
+	Dictionary out;
+#ifdef TOOLS_ENABLED
+	Node *root = EditorInterface::get_singleton()->get_edited_scene_root();
+	if (!root) {
+		out["ok"] = false;
+		out["error"] = "no_edited_scene";
+		return out;
+	}
+	Node *node = root;
+	if (!p_node_path.is_empty()) {
+		node = root->get_node_or_null(NodePath(p_node_path));
+		if (!node) {
+			out["ok"] = false;
+			out["error"] = "node_not_found";
+			return out;
+		}
+	}
+	Control *control = Object::cast_to<Control>(node);
+	if (!control) {
+		// Prefer first Control descendant.
+		TypedArray<Node> controls = node->find_children("*", "Control", true, false);
+		if (controls.is_empty()) {
+			out["ok"] = false;
+			out["error"] = "no_control_found";
+			return out;
+		}
+		control = Object::cast_to<Control>(controls[0]);
+	}
+	out = AIGameHUDBuilder::validate_control_layout(control, true);
+	out["node_path"] = String(control->get_path());
+#else
+	out["ok"] = false;
+	out["error"] = "editor_only";
+#endif
+	return out;
+}
+
+void AIGameArchitectTools::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("get_tool_schemas"), &AIGameArchitectTools::get_tool_schemas);
+	ClassDB::bind_method(D_METHOD("call_tool", "name", "args"), &AIGameArchitectTools::call_tool);
+	ClassDB::bind_method(D_METHOD("inspect_project_files"), &AIGameArchitectTools::inspect_project_files);
+	ClassDB::bind_method(D_METHOD("inspect_scene_tree", "root_path", "include_children"), &AIGameArchitectTools::inspect_scene_tree, DEFVAL(String()), DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("create_or_update_scene", "scene_path", "nodes_tree", "save"), &AIGameArchitectTools::create_or_update_scene, DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("write_gdscript", "script_path", "code"), &AIGameArchitectTools::write_gdscript);
+	ClassDB::bind_method(D_METHOD("attach_script", "node_path", "script_path"), &AIGameArchitectTools::attach_script);
+	ClassDB::bind_method(D_METHOD("read_runtime_errors", "limit", "clear"), &AIGameArchitectTools::read_runtime_errors, DEFVAL(50), DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("capture_viewport_preview", "save_path", "is_3d", "viewport_index"), &AIGameArchitectTools::capture_viewport_preview, DEFVAL(String()), DEFVAL(false), DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("ensure_design_system"), &AIGameArchitectTools::ensure_design_system);
+	ClassDB::bind_method(D_METHOD("validate_hud", "node_path"), &AIGameArchitectTools::validate_hud, DEFVAL(String()));
+}
