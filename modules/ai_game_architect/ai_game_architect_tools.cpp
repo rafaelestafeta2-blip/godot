@@ -1280,12 +1280,8 @@ Dictionary AIGameArchitectTools::create_or_update_scene(const String &p_scene_pa
 	out["root_name"] = String(root->get_name());
 	out["ui_violations"] = ui_violations;
 
-	if (!p_save) {
-		memdelete(root);
-	} else {
-		// PackedScene owns a duplicate; free the working tree.
-		memdelete(root);
-	}
+	// Working tree was packed (when saved) or discarded; free either way.
+	memdelete(root);
 	return out;
 }
 

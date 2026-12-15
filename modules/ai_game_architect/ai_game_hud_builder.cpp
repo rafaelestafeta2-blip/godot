@@ -135,9 +135,8 @@ CanvasLayer *AIGameHUDBuilder::build_premium_hud_root(Node *p_parent, const Stri
 	p_parent->add_child(layer);
 	if (p_parent->get_owner()) {
 		layer->set_owner(p_parent->get_owner());
-	} else if (p_parent->is_inside_tree() && p_parent == p_parent->get_tree()->get_edited_scene_root()) {
-		layer->set_owner(p_parent);
 	} else {
+		// Edited scene root or orphan parent — own under parent either way.
 		layer->set_owner(p_parent);
 	}
 
