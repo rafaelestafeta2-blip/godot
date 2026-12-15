@@ -1031,6 +1031,11 @@ Dictionary AIGameArchitectTools::_inspect_node(Node *p_node, bool p_include_chil
 Dictionary AIGameArchitectTools::inspect_scene_tree(const String &p_root_path, bool p_include_children) {
 	Dictionary out;
 #ifdef TOOLS_ENABLED
+	if (!EditorNode::get_singleton() || !EditorInterface::get_singleton()) {
+		out["ok"] = false;
+		out["error"] = "editor_ui_not_available";
+		return out;
+	}
 	Node *root = EditorInterface::get_singleton()->get_edited_scene_root();
 	if (!root) {
 		out["ok"] = false;

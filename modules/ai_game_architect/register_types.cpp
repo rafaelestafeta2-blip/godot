@@ -47,28 +47,32 @@
 
 #ifdef TOOLS_ENABLED
 #include "ai_game_mcp_server.h"
+
 #include "editor/ai_game_architect_plugin.h"
 #include "editor/plugins/editor_plugin.h"
 #endif
 
 void initialize_ai_game_architect_module(ModuleInitializationLevel p_level) {
+	// Register as internal (not exposed to GDScript ClassDB listing). These helpers are
+	// editor/MCP-facing C++ APIs; exposing them lets the regression FunctionExecutor fuzz
+	// EditorInterface paths without an EditorNode and crash under UBSAN/ASAN.
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
-		GDREGISTER_CLASS(AIGameThemeFactory);
-		GDREGISTER_CLASS(AIGameHUDBuilder);
-		GDREGISTER_CLASS(AIGameHUDClone);
-		GDREGISTER_CLASS(AIGameGitHubImport);
-		GDREGISTER_CLASS(AIGameGameScaffolder);
-		GDREGISTER_CLASS(AIGameEngineKnowledge);
-		GDREGISTER_CLASS(AIGameWorld3D);
-		GDREGISTER_CLASS(AIGameAssetLibrary);
-		GDREGISTER_CLASS(AIGameAutocorrector);
-		GDREGISTER_CLASS(AIGameArchitectTools);
-		GDREGISTER_CLASS(AIGameOrchestrator);
-		GDREGISTER_CLASS(AIGameGeminiClient);
+		GDREGISTER_INTERNAL_CLASS(AIGameThemeFactory);
+		GDREGISTER_INTERNAL_CLASS(AIGameHUDBuilder);
+		GDREGISTER_INTERNAL_CLASS(AIGameHUDClone);
+		GDREGISTER_INTERNAL_CLASS(AIGameGitHubImport);
+		GDREGISTER_INTERNAL_CLASS(AIGameGameScaffolder);
+		GDREGISTER_INTERNAL_CLASS(AIGameEngineKnowledge);
+		GDREGISTER_INTERNAL_CLASS(AIGameWorld3D);
+		GDREGISTER_INTERNAL_CLASS(AIGameAssetLibrary);
+		GDREGISTER_INTERNAL_CLASS(AIGameAutocorrector);
+		GDREGISTER_INTERNAL_CLASS(AIGameArchitectTools);
+		GDREGISTER_INTERNAL_CLASS(AIGameOrchestrator);
+		GDREGISTER_INTERNAL_CLASS(AIGameGeminiClient);
 	}
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
-		GDREGISTER_CLASS(AIGameMCPServer);
+		GDREGISTER_INTERNAL_CLASS(AIGameMCPServer);
 		EditorPlugins::add_by_type<AIGameArchitectPlugin>();
 	}
 #endif
