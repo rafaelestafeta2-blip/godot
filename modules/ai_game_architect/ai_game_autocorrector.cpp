@@ -83,10 +83,32 @@ void AIGameAutocorrector::_analyze_control(Control *p_control, Array &r_issues, 
 	if (!is_container && !uses_anchors && (Math::abs(pos.x) > 0.01 || Math::abs(pos.y) > 0.01)) {
 		r_issues.push_back(_issue("absolute_position", path, "Control uses absolute position without anchors.", "error"));
 		if (p_apply_fixes) {
-			p_control->set_position(Vector2());
-			// Prefer top-left anchored layout inside containers rather than free float.
-			p_control->set_anchors_preset(Control::PRESET_TOP_LEFT);
-			r_fixes_applied.push_back(_fix("reset_absolute_position", path, "Cleared absolute position; set top-left anchors."));
+			Control *parent_ctrl = Object::cast_to<Control>(p_control->get_parent());
+			const Size2 parent_size = parent_ctrl ? parent_ctrl->get_size() : Size2();
+			// Never pile every broken widget at top-left — that destroys menus.
+			// Convert absolute position into normalized anchors when parent size is known.
+			if (parent_ctrl && parent_size.x > 1.0f && parent_size.y > 1.0f) {
+				const Size2 sz = p_control->get_size();
+				const float x = CLAMP(pos.x / parent_size.x, 0.0f, 0.98f);
+				const float y = CLAMP(pos.y / parent_size.y, 0.0f, 0.98f);
+				const float w = CLAMP((sz.x > 1.0f ? sz.x : 48.0f) / parent_size.x, 0.02f, 1.0f - x);
+				const float h = CLAMP((sz.y > 1.0f ? sz.y : 48.0f) / parent_size.y, 0.02f, 1.0f - y);
+				p_control->set_anchor(SIDE_LEFT, x);
+				p_control->set_anchor(SIDE_TOP, y);
+				p_control->set_anchor(SIDE_RIGHT, x + w);
+				p_control->set_anchor(SIDE_BOTTOM, y + h);
+				p_control->set_offset(SIDE_LEFT, 0);
+				p_control->set_offset(SIDE_TOP, 0);
+				p_control->set_offset(SIDE_RIGHT, 0);
+				p_control->set_offset(SIDE_BOTTOM, 0);
+				r_fixes_applied.push_back(_fix("absolute_to_anchors", path, "Converted absolute position into normalized anchors (no top-left pile)."));
+			} else if (parent_ctrl && AIGameHUDBuilder::is_layout_container_class(parent_ctrl->get_class())) {
+				p_control->set_position(Vector2());
+				p_control->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				r_fixes_applied.push_back(_fix("reset_absolute_in_container", path, "Cleared absolute position inside container; expand-fill."));
+			} else {
+				r_fixes_applied.push_back(_fix("absolute_position_flagged", path, "Flagged absolute position; skipped destructive top-left reset."));
+			}
 		}
 	}
 
@@ -159,15 +181,55 @@ void AIGameAutocorrector::_ensure_hud_safe_area(Node *p_root, Array &r_issues, A
 			if (Object::cast_to<MarginContainer>(layer->get_child(c))) {
 				has_safe = true;
 				MarginContainer *safe = Object::cast_to<MarginContainer>(layer->get_child(c));
+				// Pixel-match / measured HUD clones intentionally use margin 0. Inflating
+				// margins shifts every button off the reference layout ("menu fora de layout").
+				bool pixel_match = false;
+				for (int sc = 0; sc < safe->get_child_count(); sc++) {
+					Control *content = Object::cast_to<Control>(safe->get_child(sc));
+					if (!content || String(content->get_name()) != "Content") {
+						continue;
+					}
+					for (int gc = 0; gc < content->get_child_count(); gc++) {
+						Control *kid = Object::cast_to<Control>(content->get_child(gc));
+						if (!kid) {
+							continue;
+						}
+						const real_t al = kid->get_anchor(SIDE_LEFT);
+						const real_t at = kid->get_anchor(SIDE_TOP);
+						const real_t ar = kid->get_anchor(SIDE_RIGHT);
+						const real_t ab = kid->get_anchor(SIDE_BOTTOM);
+						const bool full = Math::is_equal_approx(al, 0) && Math::is_equal_approx(at, 0) && Math::is_equal_approx(ar, 1) && Math::is_equal_approx(ab, 1);
+						if (!full && (ar - al) > 0.001 && (ab - at) > 0.001) {
+							pixel_match = true;
+							break;
+						}
+					}
+				}
 				const int margin = AIGameThemeFactory::compute_safe_margin(24);
-				if (safe->get_theme_constant("margin_left") < margin / 2) {
+				if (!pixel_match && safe->get_theme_constant("margin_left") < margin / 2) {
 					r_issues.push_back(_issue("safe_area_margins", String(safe->get_path()), "Safe-area margins look too small for mobile.", "warning"));
 					if (p_apply_fixes) {
 						AIGameThemeFactory::apply_safe_margins_to_container(safe, 24);
 						r_fixes_applied.push_back(_fix("safe_area_margins", String(safe->get_path()), "Applied mobile safe-area margins."));
 					}
+				} else if (pixel_match) {
+					r_fixes_applied.push_back(_fix("skip_margin_inflate", String(safe->get_path()), "Measured/pixel-match HUD detected — kept zero margins."));
 				}
 				AIGameHUDBuilder::apply_base_theme_to_control(safe);
+				// Ensure Content expands under MarginContainer (otherwise buttons collapse).
+				for (int sc = 0; sc < safe->get_child_count(); sc++) {
+					Control *content = Object::cast_to<Control>(safe->get_child(sc));
+					if (!content) {
+						continue;
+					}
+					if (content->get_h_size_flags() == 0 || content->get_v_size_flags() == 0) {
+						if (p_apply_fixes) {
+							content->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+							content->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+							r_fixes_applied.push_back(_fix("content_expand_fill", String(content->get_path()), "Set Content SIZE_EXPAND_FILL under SafeArea."));
+						}
+					}
+				}
 			}
 		}
 		if (!has_safe) {

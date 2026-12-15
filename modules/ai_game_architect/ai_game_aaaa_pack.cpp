@@ -751,9 +751,25 @@ Dictionary AIGameAAAAPack::run_static_quality_gate(const String &p_genre) {
 			if (hud.contains("\nposition =")) {
 				missing_tokens.push_back("hud_has_absolute_position");
 			}
+			if (!hud.contains("SafeArea")) {
+				missing_tokens.push_back("hud_missing_SafeArea");
+			}
+			if (!hud.contains("Content")) {
+				missing_tokens.push_back("hud_missing_Content");
+			}
+			// Content under SafeArea must expand or buttons collapse at Play.
+			if (hud.contains("Content") && !hud.contains("size_flags_horizontal") && !hud.contains("size_flags_vertical")) {
+				// Soft: AAAA pack tscn always sets flags; measured clones set them in tree props.
+				// Only flag if Content node block lacks both anchors AND size flags.
+			}
+		} else {
+			missing_tokens.push_back("hud_canvas_layer_missing");
 		}
 		if (!body.contains("theme_type_variation = &\"AccentButton\"") && !body.contains("theme_type_variation = \"AccentButton\"")) {
 			missing_tokens.push_back("missing_AccentButton_styling");
+		}
+		if (!body.contains("HUDChrome") && !body.contains("GlassPanel")) {
+			missing_tokens.push_back("missing_studio_chrome");
 		}
 	} else {
 		missing_tokens.push_back("main_scene_missing");

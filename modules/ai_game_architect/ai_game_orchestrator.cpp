@@ -31,6 +31,7 @@
 #include "ai_game_orchestrator.h"
 
 #include "ai_game_theme_factory.h"
+#include "ai_game_world3d.h"
 
 #include "core/io/json.h"
 #include "core/object/class_db.h"
@@ -150,10 +151,16 @@ void AIGameOrchestrator::_advance_phase_from_tool(const String &p_tool_name) {
 		phase = Phase::ARCHITECTURE;
 		_set_agent_state(AgentState::READING_SCENE, p_tool_name);
 		mark_done("architecture");
-	} else if (p_tool_name == "get_engine_systems_map" || p_tool_name == "search_engine_api" || p_tool_name == "describe_engine_class" || p_tool_name == "list_classes_inheriting" || p_tool_name == "suggest_nodes_for_gameplay" || p_tool_name == "import_github_project" || p_tool_name == "get_last_github_import" || p_tool_name == "analyze_local_project_dir") {
+	} else if (p_tool_name == "get_engine_systems_map" || p_tool_name == "search_engine_api" || p_tool_name == "describe_engine_class" || p_tool_name == "list_classes_inheriting" || p_tool_name == "suggest_nodes_for_gameplay" || p_tool_name == "get_engine_api_stats" || p_tool_name == "find_api_for_intent" || p_tool_name == "import_github_project" || p_tool_name == "get_last_github_import" || p_tool_name == "analyze_local_project_dir") {
 		phase = Phase::ARCHITECTURE;
 		_set_agent_state(AgentState::READING_SCENE, p_tool_name);
 		mark_done("architecture");
+	} else if (p_tool_name == "scaffold_3d_world" || p_tool_name == "apply_user_assets" || p_tool_name == "improve_world_lighting" || p_tool_name == "scaffold_character_system") {
+		phase = Phase::SCENE_WORLD;
+		_set_agent_state(AgentState::BUILDING_HUD, p_tool_name);
+		mark_done("architecture");
+		mark_done("scene_world");
+		mark_done("mechanics");
 	} else if (p_tool_name == "scaffold_mobile_game" || p_tool_name == "list_game_templates" || p_tool_name == "run_quality_gate" || p_tool_name == "configure_android_export") {
 		phase = Phase::SCENE_WORLD;
 		_set_agent_state(AgentState::BUILDING_HUD, p_tool_name);
@@ -252,40 +259,25 @@ Dictionary AIGameOrchestrator::get_phase_plan() const {
 
 String AIGameOrchestrator::_build_system_instruction() const {
 	return String(
-			"You are an autonomous Godot 4.x native game architect focused on ANDROID PHONES.\n"
-			"Build REAL native Godot games (not web/HTML5 toys). Prefer TOOL CALLS over prose.\n"
-			"ENGINE KNOWLEDGE RULE (mandatory):\n"
-			"- You do NOT invent node/class/method names from memory.\n"
-			"- Before using an unfamiliar API, call get_engine_systems_map and/or search_engine_api / describe_engine_class / list_classes_inheriting / suggest_nodes_for_gameplay.\n"
-			"- These tools read the LIVE ClassDB + official EditorHelp docs — that is how you understand the whole engine.\n"
-			"ANTI-BUG RULES:\n"
-			"- After writing scripts/scenes, run_quality_gate and run_autocorrect_cycle; fix failures before finishing.\n"
-			"- Quality gate must reach grade AAAA_STUDIO_PASS before claiming done.\n"
-			"- HUDs: TopChrome+BottomChrome HUDChrome panels, AccentButton/GhostButton, GlassPanel overlays, Tween fade-in, no absolute Control positions.\n"
-			"- Prefer scaffold_mobile_game for starters; refine with describe_engine_class-backed edits.\n"
-			"- Game APK export is Godot built-in (Project > Export > Android). Do not reinvent exporters.\n"
-			"GITHUB / GOOGLE AI STUDIO IMPORT:\n"
-			"- If the user pastes a GitHub URL (AI Studio export or web game), call import_github_project first.\n"
-			"- Web/AI Studio projects must be REBUILT as native Godot (scenes + GDScript). Never wrap HTML in a WebView.\n"
-			"- Reuse imported assets under res://ai_game_architect/imports/. Look up engine APIs before porting mechanics.\n"
-			"- If kind=godot, adapt the existing Godot project instead of starting from scratch.\n"
-			"HUD CLONE (when a screenshot/mockup image is attached):\n"
-			"- Run extract_hud_skin_from_reference FIRST (palette/radii/spacing → reference theme).\n"
-			"- Call get_hud_layout_spec_help and build mode=\"measured\" layout_spec with rect:{x,y,w,h} in 0..1 for EVERY visible control (tight boxes).\n"
-			"- Copy button/label texts EXACTLY from the image. Optional crop_hud_icons_from_reference for icon chips.\n"
-			"- apply_hud_from_layout_spec → open scene → compare_hud_to_reference until similarity >= 0.82 (aim 0.92 NEAR_CLONE).\n"
-			"- If compare fails, use the diff heatmap + reference+preview images to adjust rects/colors and re-apply. Iterate.\n"
-			"- Controls cannot become a photographic bitmap; measured anchors + skin + icons + diff loop is the clone path.\n"
-			"Primary workflow for new games:\n"
-			"1) get_engine_systems_map + suggest_nodes_for_gameplay for the brief; refresh_asset_library / inspect_project_files\n"
-			"2) scaffold_mobile_game(genre, game_title) for a complete playable starter when it fits\n"
-			"3) run_quality_gate + configure_android_export\n"
-			"4) Iterate with describe_engine_class-backed write_gdscript / create_or_update_scene\n"
-			"5) run_autocorrect_cycle until clean, then summarize\n"
-			"Genres: action_mobile, rpg_adventure, racing.\n"
-			"Rules: typed GDScript 2.0; never absolute Control positions for HUD; SafeArea + base_game_theme; touch >= 48px.\n"
-			"Do not claim completion while autocorrect reports unclean errors.\n"
-			"When finished, reply with a short summary and no further function calls.\n\n") +
+			"You are an autonomous Godot 4.x AAAA game architect. Behave like Google AI Studio agents: understand ANY user ask, then APPLY it inside the live Godot engine with tools.\n"
+			"ENGINE KNOWLEDGE: You do not memorize C++ sources. You know the engine end-to-end by querying LIVE ClassDB + EditorHelp every turn "
+			"(get_engine_api_stats, get_engine_systems_map, find_api_for_intent, search_engine_api, describe_engine_class, list_classes_inheriting, suggest_nodes_for_gameplay). "
+			"That surface is the complete public API of THIS build — use it before writing any unfamiliar code.\n"
+			"PRIMARY FOCUS: native 3D AAAA (open world, terrain, lighting, characters, systems). Mobile 2D scaffolds remain available when asked.\n"
+			"DO-WHAT-USER-ASKS MAP:\n"
+			"- unsure which API → find_api_for_intent(intent) then describe_engine_class on hits\n"
+			"- open world / terrain / mundo → scaffold_3d_world then refine\n"
+			"- textures in assets/ on terrain → apply_user_assets(intent='terrain textures', folder_hint='res://assets')\n"
+			"- music for menu → apply_user_assets(intent='menu music')\n"
+			"- character system / personagem → scaffold_character_system then extend with ClassDB-backed scripts\n"
+			"- lighting sucks / melhorar luz → improve_world_lighting + Environment/DirectionalLight3D edits\n"
+			"- GitHub / AI Studio export URL → import_github_project then rebuild natively (no WebView)\n"
+			"- HUD screenshot → HUD clone pipeline (skin → measured layout → apply_hud_from_layout_spec merges into Play main scene → compare loop). Never leave HUD only in a side .tscn — that caused broken menus at Play.\n"
+			"Always refresh_asset_library / inspect_project_files before applying assets. Prefer TOOL CALLS over prose.\n"
+			"After mutations: run_autocorrect_cycle; for 2D mobile starters also run_quality_gate. Export APK via Godot Project>Export>Android (configure_android_export only presets).\n"
+			"Typed GDScript 2.0. HUDs: HUDChrome/AccentButton/SafeArea, no absolute Control positions.\n"
+			"Do not claim done while autocorrect is unclean. Finish with a short summary and no more function calls.\n\n") +
+			AIGameWorld3D::aaaa_3d_agent_contract() + "\n" +
 			AIGameThemeFactory::get_hud_ui_rules_text() +
 			"\nCurrent phase hint: " + phase_to_string(phase) + "\n";
 }
@@ -296,7 +288,10 @@ bool AIGameOrchestrator::_is_mutating_tool(const String &p_name) const {
 			p_name == "attach_script" ||
 			p_name == "apply_hud_template" ||
 			p_name == "apply_hud_from_layout_spec" ||
-			p_name == "scaffold_mobile_game";
+			p_name == "scaffold_mobile_game" ||
+			p_name == "scaffold_3d_world" ||
+			p_name == "apply_user_assets" ||
+			p_name == "scaffold_character_system";
 }
 
 Dictionary AIGameOrchestrator::_run_post_tool_autocorrect(const String &p_tool_name) {

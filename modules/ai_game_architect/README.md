@@ -9,7 +9,10 @@ Modular editor module that adds an autonomous game-creation agent surface to God
 3. **Autocorrect + HUD templates + asset library** — validation gate, genre HUDs, reusable assets  
 4. **Android editor readiness** — mobile safe-area/touch fixes + ARM64/Vulkan build docs  
 5. **AAAA mobile path** — rich `scaffold_mobile_game` + quality gate + Android export presets  
-6. **Full engine lookup** — live ClassDB + EditorHelp via `search_engine_api` / `describe_engine_class` / `get_engine_systems_map`  
+6. **Full engine lookup** — live ClassDB + EditorHelp via `search_engine_api` / `describe_engine_class` / `get_engine_systems_map` / `get_engine_api_stats` / `find_api_for_intent`  
+7. **AAAA 3D world** — `scaffold_3d_world`, `apply_user_assets`, `improve_world_lighting`, `scaffold_character_system` (noise terrain, lights, player, asset intent)
+
+The agent is **not** weight-trained on every engine `.cpp` file. It knows the engine end-to-end by querying the **live ClassDB** of this build (the complete public API) before writing code — same idea as AI Studio calling tools instead of guessing.
 
 See `docs/AAAA_MOBILE_PATH.md`.
 

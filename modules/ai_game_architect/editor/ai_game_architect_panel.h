@@ -66,6 +66,7 @@ class AIGameArchitectPanel : public EditorDock {
 	Button *btn_ensure_theme = nullptr;
 	Button *btn_save_settings = nullptr;
 	Button *btn_scaffold_action = nullptr;
+	Button *btn_scaffold_3d = nullptr;
 	Button *btn_attach_hud = nullptr;
 	Button *btn_clear_hud_ref = nullptr;
 	Button *btn_import_github = nullptr;
@@ -90,6 +91,7 @@ class AIGameArchitectPanel : public EditorDock {
 	void _on_ensure_theme_pressed();
 	void _on_save_settings_pressed();
 	void _on_scaffold_action_pressed();
+	void _on_scaffold_3d_pressed();
 	void _on_attach_hud_pressed();
 	void _on_clear_hud_ref_pressed();
 	void _on_hud_ref_file_selected(const String &p_path);

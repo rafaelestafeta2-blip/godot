@@ -39,6 +39,7 @@
 #include "ai_game_hud_builder.h"
 #include "ai_game_hud_clone.h"
 #include "ai_game_theme_factory.h"
+#include "ai_game_world3d.h"
 
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
@@ -50,6 +51,7 @@
 #include "core/os/mutex.h"
 #include "core/os/os.h"
 #include "scene/gui/control.h"
+#include "scene/main/canvas_layer.h"
 #include "scene/main/node.h"
 #include "scene/main/viewport.h"
 #include "scene/resources/packed_scene.h"
@@ -391,7 +393,32 @@ Dictionary AIGameArchitectTools::get_tool_schemas() const {
 		Dictionary params;
 		params["type"] = "object";
 		params["properties"] = props;
-		add("get_engine_systems_map", "Overview of all major Godot native systems (physics, rendering, audio, navigation, XR, etc.).", params);
+		add("get_engine_systems_map", "Overview of all major Godot native systems (physics, rendering, audio, navigation, XR, 3D world, etc.). Includes live class_count from ClassDB.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("get_engine_api_stats", "How big is the LIVE engine API? class_count, node_classes, instantiatable, classes_with_editor_docs. Proves the agent can see the whole public surface.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary intent;
+		intent["type"] = "string";
+		intent["description"] = "User intent in any language (terrain, lighting, character, music, textures...).";
+		props["intent"] = intent;
+		Dictionary limit;
+		limit["type"] = "integer";
+		limit["default"] = 20;
+		props["limit"] = limit;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		Array req;
+		req.push_back("intent");
+		params["required"] = req;
+		add("find_api_for_intent", "Map a user ask to the correct LIVE Godot classes (FastNoiseLite, Environment, CharacterBody3D…). Call this first when unsure which API to use.", params);
 	}
 	{
 		Dictionary props;
@@ -610,6 +637,60 @@ Dictionary AIGameArchitectTools::get_tool_schemas() const {
 		params["required"] = req;
 		add("analyze_local_project_dir", "Analyze a local project folder (AI Studio export unzipped, web game, or Godot) for native rebuild.", params);
 	}
+	{
+		Dictionary props;
+		Dictionary title;
+		title["type"] = "string";
+		props["title"] = title;
+		Dictionary set_main;
+		set_main["type"] = "boolean";
+		set_main["default"] = true;
+		props["set_main_scene"] = set_main;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("scaffold_3d_world", "ONE-SHOT AAAA 3D open-world starter: noise terrain, sun/env, player controller, director, menu music, HUD chrome.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary intent;
+		intent["type"] = "string";
+		intent["description"] = "What to apply: terrain textures, menu music, character model, lighting, props…";
+		props["intent"] = intent;
+		Dictionary folder;
+		folder["type"] = "string";
+		folder["description"] = "Optional folder hint e.g. res://assets";
+		props["folder_hint"] = folder;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		Array req;
+		req.push_back("intent");
+		params["required"] = req;
+		add("apply_user_assets", "Scan project assets and apply them by user intent (textures→terrain, music→menu, models→character).", params);
+	}
+	{
+		Dictionary props;
+		Dictionary mood;
+		mood["type"] = "string";
+		mood["description"] = "cinematic | sunset | overcast";
+		mood["default"] = "cinematic";
+		props["mood"] = mood;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("improve_world_lighting", "Apply a better 3D lighting/environment mood via GameDirector (sun + WorldEnvironment).", params);
+	}
+	{
+		Dictionary props;
+		Dictionary notes;
+		notes["type"] = "string";
+		props["notes"] = notes;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("scaffold_character_system", "Write/refresh the 3D player controller + camera pivot system (movement, look, health signal).", params);
+	}
 
 	return schemas;
 }
@@ -675,6 +756,12 @@ Dictionary AIGameArchitectTools::call_tool(const String &p_name, const Dictionar
 	if (p_name == "get_engine_systems_map") {
 		return get_engine_systems_map();
 	}
+	if (p_name == "get_engine_api_stats") {
+		return get_engine_api_stats();
+	}
+	if (p_name == "find_api_for_intent") {
+		return find_api_for_intent(p_args.get("intent", String()), p_args.get("limit", 20));
+	}
 	if (p_name == "search_engine_api") {
 		return search_engine_api(p_args.get("query", String()), p_args.get("limit", 25));
 	}
@@ -722,6 +809,18 @@ Dictionary AIGameArchitectTools::call_tool(const String &p_name, const Dictionar
 	}
 	if (p_name == "analyze_local_project_dir") {
 		return analyze_local_project_dir(p_args.get("dir", String()));
+	}
+	if (p_name == "scaffold_3d_world") {
+		return scaffold_3d_world(p_args.get("title", String()), p_args.get("set_main_scene", true));
+	}
+	if (p_name == "apply_user_assets") {
+		return apply_user_assets(p_args.get("intent", String()), p_args.get("folder_hint", String()));
+	}
+	if (p_name == "improve_world_lighting") {
+		return improve_world_lighting(p_args.get("mood", String("cinematic")));
+	}
+	if (p_name == "scaffold_character_system") {
+		return scaffold_character_system(p_args.get("notes", String()));
 	}
 
 	Dictionary err;
@@ -1033,6 +1132,15 @@ Node *AIGameArchitectTools::_create_node_from_dict(const Dictionary &p_desc, Nod
 	if (p_parent) {
 		p_parent->add_child(node);
 		node->set_owner(p_owner ? p_owner : p_parent);
+		// MarginContainer children with zero size flags collapse → menus/buttons vanish or pile up.
+		if (control && p_parent->is_class("MarginContainer")) {
+			if (control->get_h_size_flags() == 0) {
+				control->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			}
+			if (control->get_v_size_flags() == 0) {
+				control->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+			}
+		}
 	}
 
 	if (p_desc.has("script")) {
@@ -1136,6 +1244,33 @@ Dictionary AIGameArchitectTools::create_or_update_scene(const String &p_scene_pa
 	if (as_control) {
 		Dictionary validation = AIGameHUDBuilder::validate_control_layout(as_control, true);
 		out["hud_validation"] = validation;
+	} else {
+		// HUD roots are CanvasLayer — still validate SafeArea / Content subtree.
+		CanvasLayer *layer = Object::cast_to<CanvasLayer>(root);
+		if (layer) {
+			Control *safe = nullptr;
+			for (int i = 0; i < layer->get_child_count(); i++) {
+				safe = Object::cast_to<Control>(layer->get_child(i));
+				if (safe) {
+					break;
+				}
+			}
+			if (safe) {
+				Dictionary validation = AIGameHUDBuilder::validate_control_layout(safe, true);
+				out["hud_validation"] = validation;
+				if (!(bool)validation.get("ok", true)) {
+					Array more = validation.get("violations", Array());
+					for (int i = 0; i < more.size(); i++) {
+						ui_violations.push_back(more[i]);
+					}
+				}
+			} else {
+				Dictionary v;
+				v["rule"] = "hud_missing_safe_area";
+				v["detail"] = "HUD CanvasLayer has no Control/SafeArea child.";
+				ui_violations.push_back(v);
+			}
+		}
 	}
 #endif
 
@@ -1404,6 +1539,10 @@ Dictionary AIGameArchitectTools::apply_hud_template(const String &p_genre, const
 	}
 	Dictionary created = create_or_update_scene(path, tree, p_save);
 	created["template_id"] = AIGameHUDBuilder::genre_to_string(AIGameHUDBuilder::genre_from_string(p_genre));
+	// Also put the template HUD into the Play scene so buttons are not "side-file only".
+	if (p_save) {
+		created["merged_into_play"] = _merge_hud_tree_into_scene(_resolve_play_scene_path(), tree);
+	}
 	Dictionary auto_fix = run_autocorrect_cycle(1);
 	created["autocorrect"] = auto_fix;
 	return created;
@@ -1633,6 +1772,14 @@ Dictionary AIGameArchitectTools::configure_android_export() {
 
 Dictionary AIGameArchitectTools::get_engine_systems_map() {
 	return AIGameEngineKnowledge::get_engine_systems_map();
+}
+
+Dictionary AIGameArchitectTools::get_engine_api_stats() {
+	return AIGameEngineKnowledge::get_engine_api_stats();
+}
+
+Dictionary AIGameArchitectTools::find_api_for_intent(const String &p_intent, int p_limit) {
+	return AIGameEngineKnowledge::find_api_for_intent(p_intent, p_limit);
 }
 
 Dictionary AIGameArchitectTools::search_engine_api(const String &p_query, int p_limit) {
@@ -1912,6 +2059,225 @@ String AIGameArchitectTools::get_github_rebuild_prompt() const {
 	return String(last_github_import.get("rebuild_prompt", String()));
 }
 
+Dictionary AIGameArchitectTools::scaffold_3d_world(const String &p_title, bool p_set_main_scene) {
+	Dictionary out;
+	ensure_design_system();
+	Dictionary pack = AIGameWorld3D::scaffold_open_world_3d(p_title);
+	Dictionary scripts = pack.get("scripts", Dictionary());
+	Array written;
+	Array keys = scripts.keys();
+	for (int i = 0; i < keys.size(); i++) {
+		const String path = keys[i];
+		Dictionary w = write_gdscript(path, scripts[path]);
+		written.push_back(w);
+	}
+	const String scene_path = pack.get("main_scene_path", String("res://scenes/main_3d.tscn"));
+	_ensure_parent_dirs(scene_path);
+	Ref<FileAccess> f = FileAccess::open(scene_path, FileAccess::WRITE);
+	if (f.is_null()) {
+		out["ok"] = false;
+		out["error"] = "scene_write_failed";
+		return out;
+	}
+	f->store_string(pack.get("main_scene_tscn", String()));
+#ifdef TOOLS_ENABLED
+	if (EditorInterface::get_singleton()) {
+		EditorInterface::get_singleton()->get_resource_filesystem()->update_file(scene_path);
+		EditorInterface::get_singleton()->open_scene_from_path(scene_path);
+	}
+#endif
+	if (p_set_main_scene) {
+		ProjectSettings::get_singleton()->set_setting("application/run/main_scene", scene_path);
+		ProjectSettings::get_singleton()->set_setting("rendering/renderer/rendering_method", "mobile");
+		ProjectSettings::get_singleton()->save();
+	}
+	// Auto-apply any obvious assets already in the project.
+	Dictionary assets = apply_user_assets("terrain textures menu music", "res://assets");
+	Dictionary lighting = improve_world_lighting("cinematic");
+	out["ok"] = true;
+	out["scene_path"] = scene_path;
+	out["scripts"] = written;
+	out["assets"] = assets;
+	out["lighting"] = lighting;
+	out["pack"] = pack;
+	out["next"] = "Press Play. Ask to apply textures from assets/, change lighting mood, or extend the character system.";
+	return out;
+}
+
+Dictionary AIGameArchitectTools::apply_user_assets(const String &p_intent, const String &p_folder_hint) {
+	Dictionary files = inspect_project_files();
+	Dictionary plan = AIGameWorld3D::apply_assets_by_intent(p_intent, files, p_folder_hint);
+	if (!(bool)plan.get("ok", false)) {
+		return plan;
+	}
+	// Materialize: write a small bootstrap script the scene can call, and patch director defaults when possible.
+	Array actions = plan.get("actions", Array());
+	String bootstrap;
+	bootstrap += "extends Node\nclass_name AGAAssetApplyBootstrap\nfunc _ready() -> void:\n";
+	bool any = false;
+	for (int i = 0; i < actions.size(); i++) {
+		Dictionary a = actions[i];
+		const String action = a.get("action", String());
+		if (action == "apply_terrain_textures") {
+			const String albedo = a.get("albedo", String());
+			const String normal = a.get("normal", String());
+			if (!albedo.is_empty()) {
+				bootstrap += vformat("\tvar d := get_node_or_null(\"/root/Main/GameDirector\")\n\tif d: d.apply_terrain_textures(\"%s\", \"%s\")\n", albedo, normal);
+				any = true;
+			}
+		} else if (action == "apply_menu_music") {
+			const String track = a.get("path", String());
+			if (!track.is_empty()) {
+				bootstrap += vformat("\tvar m := get_node_or_null(\"/root/Main/MenuMusic\")\n\tif m: m.apply_track(\"%s\")\n", track);
+				any = true;
+			}
+		} else if (action == "improve_lighting") {
+			bootstrap += "\tvar d2 := get_node_or_null(\"/root/Main/GameDirector\")\n\tif d2: d2.set_lighting_mood(\"cinematic\")\n";
+			any = true;
+		}
+	}
+	if (any) {
+		write_gdscript("res://scripts/apply_assets_bootstrap.gd", bootstrap);
+		plan["bootstrap"] = "res://scripts/apply_assets_bootstrap.gd";
+		plan["note"] = "Bootstrap written. Attach to Main or call methods from GameDirector after Play. Prefer live tool iteration.";
+	}
+	plan["refresh"] = refresh_asset_library();
+	return plan;
+}
+
+Dictionary AIGameArchitectTools::improve_world_lighting(const String &p_mood) {
+	Dictionary preset = AIGameWorld3D::improve_lighting_preset(p_mood);
+	// Ensure director script exists so mood calls work after scaffold.
+	if (!FileAccess::exists("res://scripts/game_director.gd")) {
+		write_gdscript("res://scripts/game_director.gd", AIGameWorld3D::game_director_script());
+	}
+	preset["applied_via"] = "GameDirector.set_lighting_mood — run after scaffold_3d_world / with Main open";
+	return preset;
+}
+
+Dictionary AIGameArchitectTools::scaffold_character_system(const String &p_notes) {
+	Dictionary out;
+	Dictionary player = write_gdscript("res://scripts/player_3d.gd", AIGameWorld3D::player_controller_script());
+	Dictionary cam = write_gdscript("res://scripts/camera_follow.gd", AIGameWorld3D::camera_follow_script());
+	out["ok"] = (bool)player.get("ok", false);
+	out["player"] = player;
+	out["camera"] = cam;
+	out["notes"] = p_notes;
+	out["contract"] = "WASD/arrows move, mouse look, Shift sprint, Space jump, Esc free cursor. Extend with describe_engine_class-backed combat/inventory as requested.";
+	return out;
+}
+
+String AIGameArchitectTools::_resolve_play_scene_path() const {
+	String main = ProjectSettings::get_singleton()->get_setting("application/run/main_scene", String());
+	if (!main.is_empty() && (FileAccess::exists(main) || ResourceLoader::exists(main))) {
+		return main;
+	}
+	if (FileAccess::exists("res://scenes/main.tscn") || ResourceLoader::exists("res://scenes/main.tscn")) {
+		return "res://scenes/main.tscn";
+	}
+	if (FileAccess::exists("res://scenes/main_3d.tscn") || ResourceLoader::exists("res://scenes/main_3d.tscn")) {
+		return "res://scenes/main_3d.tscn";
+	}
+	return "res://scenes/main.tscn";
+}
+
+Dictionary AIGameArchitectTools::_merge_hud_tree_into_scene(const String &p_scene_path, const Dictionary &p_hud_tree) {
+	Dictionary out;
+	Array ui_violations;
+	ensure_design_system();
+	_ensure_parent_dirs(p_scene_path);
+
+	Node *scene_root = nullptr;
+	bool created_fresh = false;
+	if (ResourceLoader::exists(p_scene_path)) {
+		Ref<PackedScene> packed = ResourceLoader::load(p_scene_path);
+		if (packed.is_valid()) {
+			scene_root = packed->instantiate();
+		}
+	}
+	if (!scene_root) {
+		scene_root = memnew(Node);
+		scene_root->set_name("Main");
+		created_fresh = true;
+	}
+
+	// Remove existing HUD / UI CanvasLayers so Play shows the rebuilt menu, not the old broken one.
+	Vector<Node *> to_remove;
+	for (int i = 0; i < scene_root->get_child_count(); i++) {
+		Node *child = scene_root->get_child(i);
+		CanvasLayer *layer = Object::cast_to<CanvasLayer>(child);
+		if (!layer) {
+			continue;
+		}
+		const String n = String(layer->get_name()).to_lower();
+		if (n == "hud" || n == "ui" || n.contains("hud") || n.contains("menu")) {
+			to_remove.push_back(child);
+		}
+	}
+	for (Node *n : to_remove) {
+		scene_root->remove_child(n);
+		memdelete(n);
+	}
+
+	Node *hud = _create_node_from_dict(p_hud_tree, scene_root, scene_root, ui_violations);
+	if (!hud) {
+		out["ok"] = false;
+		out["error"] = "hud_build_failed";
+		out["ui_violations"] = ui_violations;
+		memdelete(scene_root);
+		return out;
+	}
+
+	List<Node *> stack;
+	stack.push_back(scene_root);
+	while (!stack.is_empty()) {
+		Node *n = stack.front()->get();
+		stack.pop_front();
+		n->set_owner(scene_root);
+		for (int i = 0; i < n->get_child_count(); i++) {
+			stack.push_back(n->get_child(i));
+		}
+	}
+
+	Ref<PackedScene> save_packed;
+	save_packed.instantiate();
+	Error pack_err = save_packed->pack(scene_root);
+	if (pack_err != OK) {
+		out["ok"] = false;
+		out["error"] = "pack_failed";
+		memdelete(scene_root);
+		return out;
+	}
+	Error save_err = ResourceSaver::save(save_packed, p_scene_path);
+	memdelete(scene_root);
+	if (save_err != OK) {
+		out["ok"] = false;
+		out["error"] = "save_failed";
+		return out;
+	}
+#ifdef TOOLS_ENABLED
+	if (EditorInterface::get_singleton()) {
+		EditorInterface::get_singleton()->get_resource_filesystem()->update_file(p_scene_path);
+		EditorInterface::get_singleton()->open_scene_from_path(p_scene_path);
+	}
+#endif
+	out["ok"] = ui_violations.is_empty();
+	out["scene_path"] = p_scene_path;
+	out["created_fresh"] = created_fresh;
+	out["removed_old_hud_layers"] = to_remove.size();
+	out["ui_violations"] = ui_violations;
+	out["note"] = "HUD merged into the Play main scene — pressing Play now shows this layout.";
+	return out;
+}
+
+Dictionary AIGameArchitectTools::merge_hud_into_play_scene(const Dictionary &p_hud_tree, const String &p_scene_path) {
+	String path = p_scene_path;
+	if (path.is_empty()) {
+		path = _resolve_play_scene_path();
+	}
+	return _merge_hud_tree_into_scene(path, p_hud_tree);
+}
+
 Dictionary AIGameArchitectTools::apply_hud_from_layout_spec(const Dictionary &p_layout_spec, const String &p_scene_path, bool p_save) {
 	ensure_design_system();
 	Dictionary spec = p_layout_spec;
@@ -1922,18 +2288,36 @@ Dictionary AIGameArchitectTools::apply_hud_from_layout_spec(const Dictionary &p_
 		spec["mode"] = "measured";
 	}
 	Dictionary tree = AIGameHUDBuilder::build_tree_from_layout_spec(spec);
-	String path = p_scene_path;
-	if (path.is_empty()) {
-		path = "res://scenes/hud_from_reference.tscn";
+
+	// Always keep a side copy for compare_hud_to_reference.
+	const String side_path = "res://scenes/hud_from_reference.tscn";
+	Dictionary side = create_or_update_scene(side_path, tree, p_save);
+
+	// CRITICAL: also merge into the scene Play actually runs. Previously the clone
+	// lived only in hud_from_reference.tscn while Play used scaffold main.tscn →
+	// menus/buttons looked completely wrong in-game.
+	String play_path = p_scene_path;
+	if (play_path.is_empty() || play_path == side_path) {
+		play_path = _resolve_play_scene_path();
 	}
-	Dictionary created = create_or_update_scene(path, tree, p_save);
+	Dictionary merged = Dictionary();
+	if (p_save) {
+		merged = _merge_hud_tree_into_scene(play_path, tree);
+	}
+
+	Dictionary created = side;
+	created["ok"] = (bool)side.get("ok", false) && (p_save ? (bool)merged.get("ok", false) : true);
 	created["layout_title"] = spec.get("title", String());
 	created["mode"] = spec.get("mode", String());
 	created["theme_path"] = spec.get("theme_path", String());
 	created["from_reference"] = get_hud_reference();
+	created["side_scene"] = side_path;
+	created["play_scene"] = play_path;
+	created["merged_into_play"] = merged;
+	// Autocorrect on the play scene (now measured-aware — will not inflate margins).
 	Dictionary auto_fix = run_autocorrect_cycle(1);
 	created["autocorrect"] = auto_fix;
-	created["next_step"] = "Open scenes/hud_from_reference.tscn, then compare_hud_to_reference (auto-captures viewport). If failed, refine measured rects using the diff heatmap.";
+	created["next_step"] = "Press Play — HUD is in the main scene. Then compare_hud_to_reference; if failed, refine measured rects (diff heatmap) and re-apply.";
 	created["studio_rules"] = AIGameAAAAPack::studio_hud_rules_text();
 	created["clone_workflow"] = AIGameHUDClone::clone_workflow_instructions();
 	return created;
@@ -1962,6 +2346,8 @@ void AIGameArchitectTools::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("run_quality_gate"), &AIGameArchitectTools::run_quality_gate);
 	ClassDB::bind_method(D_METHOD("configure_android_export"), &AIGameArchitectTools::configure_android_export);
 	ClassDB::bind_method(D_METHOD("get_engine_systems_map"), &AIGameArchitectTools::get_engine_systems_map);
+	ClassDB::bind_method(D_METHOD("get_engine_api_stats"), &AIGameArchitectTools::get_engine_api_stats);
+	ClassDB::bind_method(D_METHOD("find_api_for_intent", "intent", "limit"), &AIGameArchitectTools::find_api_for_intent, DEFVAL(20));
 	ClassDB::bind_method(D_METHOD("search_engine_api", "query", "limit"), &AIGameArchitectTools::search_engine_api, DEFVAL(25));
 	ClassDB::bind_method(D_METHOD("describe_engine_class", "class_name", "include_methods", "include_properties", "include_signals", "max_items"), &AIGameArchitectTools::describe_engine_class, DEFVAL(true), DEFVAL(true), DEFVAL(true), DEFVAL(80));
 	ClassDB::bind_method(D_METHOD("list_classes_inheriting", "base_class", "limit"), &AIGameArchitectTools::list_classes_inheriting, DEFVAL(80));
@@ -1971,6 +2357,7 @@ void AIGameArchitectTools::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_hud_reference_for_gemini"), &AIGameArchitectTools::get_hud_reference_for_gemini);
 	ClassDB::bind_method(D_METHOD("clear_hud_reference"), &AIGameArchitectTools::clear_hud_reference);
 	ClassDB::bind_method(D_METHOD("apply_hud_from_layout_spec", "layout_spec", "scene_path", "save"), &AIGameArchitectTools::apply_hud_from_layout_spec, DEFVAL(String()), DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("merge_hud_into_play_scene", "hud_tree", "scene_path"), &AIGameArchitectTools::merge_hud_into_play_scene, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("get_hud_layout_spec_help"), &AIGameArchitectTools::get_hud_layout_spec_help);
 	ClassDB::bind_method(D_METHOD("has_hud_reference"), &AIGameArchitectTools::has_hud_reference);
 	ClassDB::bind_method(D_METHOD("extract_hud_skin_from_reference"), &AIGameArchitectTools::extract_hud_skin_from_reference);
@@ -1983,4 +2370,8 @@ void AIGameArchitectTools::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_last_github_import"), &AIGameArchitectTools::get_last_github_import);
 	ClassDB::bind_method(D_METHOD("analyze_local_project_dir", "dir"), &AIGameArchitectTools::analyze_local_project_dir);
 	ClassDB::bind_method(D_METHOD("get_github_rebuild_prompt"), &AIGameArchitectTools::get_github_rebuild_prompt);
+	ClassDB::bind_method(D_METHOD("scaffold_3d_world", "title", "set_main_scene"), &AIGameArchitectTools::scaffold_3d_world, DEFVAL(String()), DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("apply_user_assets", "intent", "folder_hint"), &AIGameArchitectTools::apply_user_assets, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("improve_world_lighting", "mood"), &AIGameArchitectTools::improve_world_lighting, DEFVAL("cinematic"));
+	ClassDB::bind_method(D_METHOD("scaffold_character_system", "notes"), &AIGameArchitectTools::scaffold_character_system, DEFVAL(String()));
 }

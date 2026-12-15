@@ -4,26 +4,29 @@ Goal: match the “wow” of Google AI Studio / Android Studio agents, but outpu
 
 ## Honest framing
 
-AAAA is a **destination**. The agent cannot memorize every engine line, but it **looks up the live API** and ships gated scaffolds:
+AAAA is a **destination**. The agent is not fine-tuned on every engine C++ line; instead it **looks up the LIVE ClassDB + EditorHelp** of this build (full public surface) and ships gated scaffolds — AI Studio style: understand intent → call tools → apply in-engine.
 
 | Capability | Status |
 |---|---|
-| Live ClassDB + EditorHelp docs | `search_engine_api`, `describe_engine_class`, `list_classes_inheriting`, `get_engine_systems_map` |
+| Live ClassDB + EditorHelp docs | `search_engine_api`, `describe_engine_class`, `list_classes_inheriting`, `get_engine_systems_map`, `get_engine_api_stats`, `find_api_for_intent` |
 | Gameplay node suggestions | `suggest_nodes_for_gameplay` |
-| Playable scaffolds | `scaffold_mobile_game` — action / rpg / racing with HUDChrome glass bars |
+| AAAA 3D open world | `scaffold_3d_world` (noise terrain + sun/env + player + director + menu music) |
+| Apply user assets by intent | `apply_user_assets` (textures→terrain, music→menu, models→character) |
+| Lighting / character | `improve_world_lighting`, `scaffold_character_system` |
+| Playable scaffolds (2D mobile) | `scaffold_mobile_game` — action / rpg / racing with HUDChrome glass bars |
 | Studio HUD tokens | `HUDChrome`, `GlassPanel`, `AccentButton`, `GhostButton`, pill bars, fade-in motion |
-| HUD clone pipeline | Attach image → `extract_hud_skin_from_reference` → measured rects → `apply_hud_from_layout_spec` → `compare_hud_to_reference` (diff loop + multimodal refine) |
-| GitHub / AI Studio import | `import_github_project` fetches public repo, detects web/AI Studio vs Godot, copies assets, rebuilds native Godot |
+| HUD clone pipeline | Attach image → `extract_hud_skin_from_reference` → measured rects → `apply_hud_from_layout_spec` (**merges into Play main scene**) → `compare_hud_to_reference` |
+| GitHub / AI Studio import | `import_github_project` fetches public repo, detects web/AI Studio vs Godot, copies assets, prompts HUD rebuild into **main.tscn** (not a side file) |
 | Anti-bug quality gate | `run_quality_gate` + `validate_gdscript_source` + autocorrect |
 | Android export preset | `configure_android_export` (Godot Project → Export → Android builds the APK) |
 | Android editor APK on-device | Build with `docs/ANDROID_BUILD.md` |
 
 ## Agent contract
 
-1. `get_engine_systems_map` + `suggest_nodes_for_gameplay` before inventing nodes.
-2. `scaffold_mobile_game(genre, title)` for a complete starter.
-3. `run_quality_gate` must return `AAAA_STUDIO_PASS` (HUDChrome + AccentButton + no absolute HUD positions).
-4. Iterate only with `describe_engine_class`-backed edits; then `run_autocorrect_cycle`.
+1. Unsure which API? `find_api_for_intent` → `describe_engine_class`. Prefer `get_engine_systems_map` / `get_engine_api_stats` for orientation.
+2. 3D open world / terrain / lighting / character → `scaffold_3d_world` / `apply_user_assets` / `improve_world_lighting` / `scaffold_character_system`.
+3. 2D mobile starter → `scaffold_mobile_game(genre, title)`; `run_quality_gate` → `AAAA_STUDIO_PASS`.
+4. Iterate only with ClassDB-backed edits; then `run_autocorrect_cycle`.
 5. Export the **game** with Godot’s built-in Android exporter — do not reinvent exporters.
 
 ## Genres

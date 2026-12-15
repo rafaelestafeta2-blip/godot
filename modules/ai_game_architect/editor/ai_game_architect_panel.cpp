@@ -106,6 +106,9 @@ void AIGameArchitectPanel::_set_touch_min_sizes() {
 	if (btn_scaffold_action) {
 		btn_scaffold_action->set_custom_minimum_size(Size2(0, action_h));
 	}
+	if (btn_scaffold_3d) {
+		btn_scaffold_3d->set_custom_minimum_size(Size2(0, action_h));
+	}
 	if (btn_attach_hud) {
 		btn_attach_hud->set_custom_minimum_size(Size2(0, secondary_h));
 	}
@@ -392,6 +395,21 @@ void AIGameArchitectPanel::_on_scaffold_action_pressed() {
 	_append_chat_bubble(m);
 }
 
+void AIGameArchitectPanel::_on_scaffold_3d_pressed() {
+	ERR_FAIL_COND(tools.is_null());
+	Dictionary res = tools->scaffold_3d_world("Open World", true);
+	Dictionary m;
+	m["role"] = "assistant";
+	m["kind"] = (bool)res.get("ok", false) ? "status" : "error";
+	if ((bool)res.get("ok", false)) {
+		m["text"] = String("Scaffolded AAAA 3D world → ") + String(res.get("scene_path", "")) +
+				". Press Play (WASD + mouse). Ask the agent to apply textures/music or improve lighting.";
+	} else {
+		m["text"] = String("3D scaffold failed: ") + String(res.get("error", "unknown"));
+	}
+	_append_chat_bubble(m);
+}
+
 void AIGameArchitectPanel::_on_chat_message(const Dictionary &p_msg) {
 	_append_chat_bubble(p_msg);
 }
@@ -527,6 +545,12 @@ AIGameArchitectPanel::AIGameArchitectPanel() {
 	btn_scaffold_action->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	btn_scaffold_action->connect(SceneStringName(pressed), callable_mp(this, &AIGameArchitectPanel::_on_scaffold_action_pressed));
 	root->add_child(btn_scaffold_action);
+
+	btn_scaffold_3d = memnew(Button);
+	btn_scaffold_3d->set_text(TTR("Scaffold 3D world"));
+	btn_scaffold_3d->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	btn_scaffold_3d->connect(SceneStringName(pressed), callable_mp(this, &AIGameArchitectPanel::_on_scaffold_3d_pressed));
+	root->add_child(btn_scaffold_3d);
 
 	Label *gh_lbl = memnew(Label);
 	gh_lbl->set_text(TTR("GitHub / AI Studio export"));

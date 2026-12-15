@@ -79,8 +79,103 @@ Dictionary AIGameEngineKnowledge::get_engine_systems_map() {
 	add("xr", "XR", "OpenXR / XR nodes.", "XROrigin3D,XRController3D,OpenXRInterface");
 	add("export", "Export / platforms", "Android/iOS/desktop export pipelines.", "EditorExportPlatform,EditorExportPlugin");
 	add("editor", "Editor tooling", "EditorPlugin, docks, inspectors (editor builds only).", "EditorPlugin,EditorInterface,EditorFileSystem");
+	add("world3d", "3D World / Environment", "WorldEnvironment, sky, fog, tonemap, cameras.", "WorldEnvironment,Environment,Camera3D,DirectionalLight3D,VoxelGI");
+	add("mesh_materials", "Meshes / Materials", "MeshInstance3D, StandardMaterial3D, shaders, SurfaceTool.", "MeshInstance3D,StandardMaterial3D,SurfaceTool,ArrayMesh,ImmediateMesh");
+	add("noise_proc", "Procedural / Noise", "FastNoiseLite for terrain heightfields and procedural content.", "FastNoiseLite,Curve,Gradient");
 	out["systems"] = systems;
-	out["class_count_hint"] = "Use search_engine_api to enumerate live ClassDB (hundreds of classes).";
+	Dictionary stats = get_engine_api_stats();
+	out["live_class_count"] = stats.get("class_count", 0);
+	out["class_count_hint"] = "ClassDB is the full public engine API. Use search_engine_api / describe_engine_class / find_api_for_intent — do not invent APIs.";
+	out["training_note"] = "The agent is not weight-trained on engine C++. It learns each turn by querying the LIVE ClassDB + EditorHelp docs (complete public surface).";
+	return out;
+}
+
+Dictionary AIGameEngineKnowledge::get_engine_api_stats() {
+	Dictionary out;
+	LocalVector<StringName> classes;
+	ClassDB::get_class_list(classes);
+	int nodes = 0;
+	int instantiatable = 0;
+	int with_docs = 0;
+	for (const StringName &cn : classes) {
+		if (ClassDB::is_parent_class(cn, "Node")) {
+			nodes++;
+		}
+		if (ClassDB::can_instantiate(cn)) {
+			instantiatable++;
+		}
+#ifdef TOOLS_ENABLED
+		if (EditorHelp::get_doc_data() && EditorHelp::get_doc_data()->class_list.getptr(String(cn))) {
+			with_docs++;
+		}
+#endif
+	}
+	out["ok"] = true;
+	out["class_count"] = (int)classes.size();
+	out["node_classes"] = nodes;
+	out["instantiatable"] = instantiatable;
+	out["classes_with_editor_docs"] = with_docs;
+	out["truth"] = "ClassDB enumerates the entire public Godot API available to GDScript/C++ bindings. That is how the agent 'knows the engine end to end' without memorizing every .cpp file.";
+	return out;
+}
+
+Dictionary AIGameEngineKnowledge::find_api_for_intent(const String &p_intent, int p_limit) {
+	Dictionary out;
+	const String intent = p_intent.to_lower();
+	Array queries;
+	auto add_q = [&](const String &q) { queries.push_back(q); };
+	if (intent.contains("terrain") || intent.contains("height") || intent.contains("mundo") || intent.contains("world") || intent.contains("ground")) {
+		add_q("FastNoiseLite");
+		add_q("SurfaceTool");
+		add_q("MeshInstance3D");
+		add_q("StaticBody3D");
+		add_q("ConcavePolygonShape3D");
+		add_q("HeightMapShape3D");
+		add_q("StandardMaterial3D");
+	}
+	if (intent.contains("light") || intent.contains("ilum") || intent.contains("shadow") || intent.contains("environment") || intent.contains("sky")) {
+		add_q("DirectionalLight3D");
+		add_q("WorldEnvironment");
+		add_q("Environment");
+		add_q("Sky");
+		add_q("OmniLight3D");
+	}
+	if (intent.contains("character") || intent.contains("player") || intent.contains("personagem") || intent.contains("fps")) {
+		add_q("CharacterBody3D");
+		add_q("Camera3D");
+		add_q("AnimationPlayer");
+		add_q("Skeleton3D");
+	}
+	if (intent.contains("music") || intent.contains("audio") || intent.contains("menu")) {
+		add_q("AudioStreamPlayer");
+		add_q("AudioServer");
+	}
+	if (intent.contains("texture") || intent.contains("material") || intent.contains("albedo")) {
+		add_q("StandardMaterial3D");
+		add_q("Texture2D");
+		add_q("ImageTexture");
+		add_q("BaseMaterial3D");
+	}
+	if (queries.is_empty()) {
+		return search_engine_api(p_intent, p_limit);
+	}
+	Array hits;
+	for (int i = 0; i < queries.size() && hits.size() < p_limit; i++) {
+		Dictionary one = describe_engine_class(queries[i], false, false, false, 5);
+		if ((bool)one.get("ok", false) || ClassDB::class_exists(queries[i])) {
+			Dictionary h;
+			h["class"] = queries[i];
+			h["exists"] = ClassDB::class_exists(queries[i]);
+			h["brief"] = one.get("brief", String());
+			h["inherits"] = String(ClassDB::get_parent_class(queries[i]));
+			hits.push_back(h);
+		}
+	}
+	out["ok"] = true;
+	out["intent"] = p_intent;
+	out["api"] = hits;
+	out["next"] = "Call describe_engine_class on each chosen class (methods/properties) before writing GDScript.";
+	out["also"] = suggest_nodes_for_gameplay(p_intent, p_limit);
 	return out;
 }
 
@@ -131,10 +226,21 @@ Dictionary AIGameEngineKnowledge::search_engine_api(const String &p_query, int p
 		scan.push_back("Control");
 		scan.push_back("CharacterBody2D");
 		scan.push_back("CharacterBody3D");
+		scan.push_back("MeshInstance3D");
+		scan.push_back("SurfaceTool");
+		scan.push_back("FastNoiseLite");
+		scan.push_back("StandardMaterial3D");
+		scan.push_back("Environment");
+		scan.push_back("DirectionalLight3D");
+		scan.push_back("WorldEnvironment");
+		scan.push_back("Camera3D");
+		scan.push_back("StaticBody3D");
 		scan.push_back("AnimationPlayer");
 		scan.push_back("RenderingServer");
 		scan.push_back("PhysicsServer2D");
+		scan.push_back("PhysicsServer3D");
 		scan.push_back("AudioServer");
+		scan.push_back("AudioStreamPlayer");
 		for (int i = 0; i < scan.size() && hits.size() < limit; i++) {
 			List<MethodInfo> methods;
 			ClassDB::get_method_list(scan[i], &methods, true);
@@ -304,12 +410,22 @@ Dictionary AIGameEngineKnowledge::suggest_nodes_for_gameplay(const String &p_nee
 		push("Area2D", "Coins, triggers, hitboxes");
 		push("TileMapLayer", "Level tiles");
 	}
-	if (need.contains("3d") || need.contains("fps") || need.contains("third")) {
+	if (need.contains("3d") || need.contains("fps") || need.contains("third") || need.contains("open") || need.contains("world") || need.contains("terrain") || need.contains("mundo")) {
 		push("CharacterBody3D", "Player movement 3D");
 		push("Camera3D", "View");
-		push("MeshInstance3D", "Meshes");
+		push("MeshInstance3D", "Meshes / terrain mesh");
+		push("FastNoiseLite", "Procedural terrain height");
+		push("SurfaceTool", "Build ArrayMesh terrain");
+		push("StaticBody3D", "Terrain collision");
+		push("DirectionalLight3D", "Sun / key light");
+		push("WorldEnvironment", "Tonemap, ambient, SSAO, sky");
 		push("AnimationPlayer", "Clips");
-		push("OmniLight3D", "Lighting");
+		push("OmniLight3D", "Point lighting");
+	}
+	if (need.contains("light") || need.contains("ilum") || need.contains("shadow")) {
+		push("DirectionalLight3D", "Sun");
+		push("WorldEnvironment", "Global look");
+		push("Environment", "Exposure / glow / SSAO");
 	}
 	if (need.contains("ui") || need.contains("hud") || need.contains("menu") || need.contains("touch")) {
 		push("CanvasLayer", "HUD layer");
@@ -348,6 +464,8 @@ Dictionary AIGameEngineKnowledge::suggest_nodes_for_gameplay(const String &p_nee
 
 void AIGameEngineKnowledge::_bind_methods() {
 	ClassDB::bind_static_method("AIGameEngineKnowledge", D_METHOD("get_engine_systems_map"), &AIGameEngineKnowledge::get_engine_systems_map);
+	ClassDB::bind_static_method("AIGameEngineKnowledge", D_METHOD("get_engine_api_stats"), &AIGameEngineKnowledge::get_engine_api_stats);
+	ClassDB::bind_static_method("AIGameEngineKnowledge", D_METHOD("find_api_for_intent", "intent", "limit"), &AIGameEngineKnowledge::find_api_for_intent, DEFVAL(20));
 	ClassDB::bind_static_method("AIGameEngineKnowledge", D_METHOD("search_engine_api", "query", "limit"), &AIGameEngineKnowledge::search_engine_api, DEFVAL(25));
 	ClassDB::bind_static_method("AIGameEngineKnowledge", D_METHOD("describe_engine_class", "class_name", "include_methods", "include_properties", "include_signals", "max_items"), &AIGameEngineKnowledge::describe_engine_class, DEFVAL(true), DEFVAL(true), DEFVAL(true), DEFVAL(80));
 	ClassDB::bind_static_method("AIGameEngineKnowledge", D_METHOD("list_classes_inheriting", "base_class", "limit"), &AIGameEngineKnowledge::list_classes_inheriting, DEFVAL(80));

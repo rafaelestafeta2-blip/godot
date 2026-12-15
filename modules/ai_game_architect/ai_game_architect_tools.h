@@ -68,6 +68,8 @@ private:
 	void _collect_filesystem(class EditorFileSystemDirectory *p_dir, Dictionary &r_out) const;
 #endif
 	Error _ensure_parent_dirs(const String &p_path) const;
+	String _resolve_play_scene_path() const;
+	Dictionary _merge_hud_tree_into_scene(const String &p_scene_path, const Dictionary &p_hud_tree);
 
 protected:
 	static void _bind_methods();
@@ -99,6 +101,8 @@ public:
 	Dictionary run_quality_gate();
 	Dictionary configure_android_export();
 	Dictionary get_engine_systems_map();
+	Dictionary get_engine_api_stats();
+	Dictionary find_api_for_intent(const String &p_intent, int p_limit = 20);
 	Dictionary search_engine_api(const String &p_query, int p_limit = 25);
 	Dictionary describe_engine_class(const String &p_class_name, bool p_include_methods = true, bool p_include_properties = true, bool p_include_signals = true, int p_max_items = 80);
 	Dictionary list_classes_inheriting(const String &p_base_class, int p_limit = 80);
@@ -109,6 +113,7 @@ public:
 	Dictionary get_hud_reference_for_gemini() const; // includes base64 inline_data payload
 	Dictionary clear_hud_reference();
 	Dictionary apply_hud_from_layout_spec(const Dictionary &p_layout_spec, const String &p_scene_path = String(), bool p_save = true);
+	Dictionary merge_hud_into_play_scene(const Dictionary &p_hud_tree, const String &p_scene_path = String());
 	Dictionary get_hud_layout_spec_help() const;
 	bool has_hud_reference() const;
 	Dictionary extract_hud_skin_from_reference();
@@ -122,6 +127,11 @@ public:
 	Dictionary get_last_github_import() const;
 	Dictionary analyze_local_project_dir(const String &p_dir);
 	String get_github_rebuild_prompt() const;
+
+	Dictionary scaffold_3d_world(const String &p_title = String(), bool p_set_main_scene = true);
+	Dictionary apply_user_assets(const String &p_intent, const String &p_folder_hint = String());
+	Dictionary improve_world_lighting(const String &p_mood = "cinematic");
+	Dictionary scaffold_character_system(const String &p_notes = String());
 
 	AIGameArchitectTools();
 	~AIGameArchitectTools();

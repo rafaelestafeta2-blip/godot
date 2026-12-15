@@ -519,12 +519,18 @@ String AIGameGitHubImport::build_native_rebuild_prompt(const Dictionary &p_impor
 	prompt += vformat("Repo: %s (%s)\n", repo, https);
 	prompt += vformat("Detected kind: %s | strategy: %s | genre_guess: %s\n", kind, String(analysis.get("rebuild_strategy", "")), genre);
 	prompt += "Goal: recreate this game as a NATIVE Godot 4 phone game (not HTML/WebView). Follow Godot patterns: nodes, scenes, typed GDScript 2.0, ClassDB lookups, SafeArea HUD, base_game_theme / reference theme.\n";
+	prompt += "CRITICAL — avoid the classic failure mode (Play shows broken menus/buttons that look nothing like the original):\n";
+	prompt += "- The HUD that the player sees MUST live in application/run/main_scene (usually res://scenes/main.tscn), NOT only in a side file.\n";
+	prompt += "- apply_hud_from_layout_spec already merges into the Play scene — still verify with inspect_scene_tree after apply.\n";
+	prompt += "- Copy EVERY visible menu label/button text from screenshots/source; measure rects; touch targets >=52px; NO Control position=.\n";
+	prompt += "- After HUD work: run_quality_gate must pass AND Press-Play HUD must match (SafeArea + Content expand-fill + AccentButton).\n";
 	prompt += "Workflow:\n";
-	prompt += "1) get_engine_systems_map + suggest_nodes_for_gameplay for the mechanics described below\n";
+	prompt += "1) get_engine_systems_map + suggest_nodes_for_gameplay / find_api_for_intent for the mechanics below\n";
 	prompt += vformat("2) scaffold_mobile_game(\"%s\", title) as a playable base if kind is web/AI Studio\n", genre);
 	prompt += "3) Port mechanics from the source samples into GDScript; reuse imported assets under res://ai_game_architect/imports/\n";
-	prompt += "4) Rebuild HUD with studio chrome (or HUD reference clone tools if screenshots exist)\n";
-	prompt += "5) run_quality_gate + run_autocorrect_cycle + configure_android_export\n";
+	prompt += "4) If UI screenshots exist among imports: ingest_hud_reference → extract_hud_skin_from_reference → measured layout → apply_hud_from_layout_spec → compare_hud_to_reference loop\n";
+	prompt += "5) Else rebuild menus with apply_hud_template / studio chrome into main.tscn (same labels as the original game)\n";
+	prompt += "6) run_quality_gate + run_autocorrect_cycle + configure_android_export\n";
 	prompt += "Never claim the web JS/TS is running inside Godot — rewrite natively.\n\n";
 
 	const String readme = analysis.get("readme", String());
@@ -548,11 +554,36 @@ String AIGameGitHubImport::build_native_rebuild_prompt(const Dictionary &p_impor
 	}
 
 	Array copied = assets.get("copied", Array());
+	Array ui_shots;
 	if (!copied.is_empty()) {
 		prompt += "\nImported assets (reuse these paths):\n";
 		for (int i = 0; i < copied.size() && i < 40; i++) {
 			Dictionary c = copied[i];
-			prompt += vformat("- %s\n", String(c.get("to", "")));
+			const String to = c.get("to", String());
+			prompt += vformat("- %s\n", to);
+			const String ext = to.get_extension().to_lower();
+			const String low = to.to_lower();
+			if ((ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "webp") &&
+					(low.contains("ui") || low.contains("hud") || low.contains("menu") || low.contains("screen") || low.contains("shot") || low.contains("mock"))) {
+				ui_shots.push_back(to);
+			}
+		}
+	}
+	// Fallback: any reasonably large images as possible HUD references.
+	if (ui_shots.is_empty() && !copied.is_empty()) {
+		for (int i = 0; i < copied.size() && ui_shots.size() < 5; i++) {
+			Dictionary c = copied[i];
+			const String to = c.get("to", String());
+			const String ext = to.get_extension().to_lower();
+			if (ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "webp") {
+				ui_shots.push_back(to);
+			}
+		}
+	}
+	if (!ui_shots.is_empty()) {
+		prompt += "\nLikely UI/HUD reference images — CALL ingest_hud_reference on the best menu/gameplay screenshot FIRST:\n";
+		for (int i = 0; i < ui_shots.size() && i < 8; i++) {
+			prompt += vformat("- %s\n", String(ui_shots[i]));
 		}
 	}
 	return prompt;

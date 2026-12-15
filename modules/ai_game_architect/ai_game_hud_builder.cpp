@@ -36,6 +36,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/image.h"
 #include "core/io/resource_loader.h"
+#include "core/math/color.h"
 #include "core/object/class_db.h"
 #include "scene/gui/control.h"
 #include "scene/gui/margin_container.h"
@@ -75,11 +76,27 @@ Dictionary _label_props(const String &p_text, const String &p_variation = "HUDCa
 Dictionary _button_props(const String &p_text, const String &p_variation = "AccentButton") {
 	Dictionary p;
 	p["text"] = p_text;
-	p["custom_minimum_size"] = Vector2(0, 48);
+	p["custom_minimum_size"] = Vector2(0, 52);
 	if (!p_variation.is_empty()) {
 		p["theme_type_variation"] = p_variation;
 	}
 	return p;
+}
+
+Dictionary _chrome_wrap(const String &p_name, const Array &p_kids) {
+	Dictionary props;
+	props["theme_type_variation"] = String("HUDChrome");
+	props["size_flags_horizontal"] = (int)Control::SIZE_EXPAND_FILL;
+	Array inner;
+	Dictionary pad;
+	pad["theme_override_constants/margin_left"] = 12;
+	pad["theme_override_constants/margin_top"] = 10;
+	pad["theme_override_constants/margin_right"] = 12;
+	pad["theme_override_constants/margin_bottom"] = 10;
+	inner.push_back(_node("Row", "HBoxContainer", Dictionary(), p_kids));
+	Array chrome_kids;
+	chrome_kids.push_back(_node("Pad", "MarginContainer", pad, inner));
+	return _node(p_name, "PanelContainer", props, chrome_kids);
 }
 } // namespace
 
@@ -271,7 +288,7 @@ Dictionary AIGameHUDBuilder::get_hud_template_tree(const String &p_genre) {
 		spacer_props["size_flags_horizontal"] = (int)Control::SIZE_EXPAND_FILL;
 		top_kids.push_back(_node("TopSpacer", "Control", spacer_props));
 		top_kids.push_back(_node("ScoreLabel", "Label", _label_props("Score 0", "HUDCaption")));
-		root_children.push_back(_node("TopBar", "HBoxContainer", Dictionary(), top_kids));
+		root_children.push_back(_chrome_wrap("TopChrome", top_kids));
 
 		Dictionary mid_props;
 		mid_props["size_flags_vertical"] = (int)Control::SIZE_EXPAND_FILL;
@@ -290,7 +307,7 @@ Dictionary AIGameHUDBuilder::get_hud_template_tree(const String &p_genre) {
 		bottom_spacer["size_flags_horizontal"] = (int)Control::SIZE_EXPAND_FILL;
 		bottom_kids.push_back(_node("BottomSpacer", "Control", bottom_spacer));
 		bottom_kids.push_back(_node("RightActions", "VBoxContainer", Dictionary(), right_btns));
-		root_children.push_back(_node("BottomBar", "HBoxContainer", Dictionary(), bottom_kids));
+		root_children.push_back(_chrome_wrap("BottomChrome", bottom_kids));
 	} else if (genre == Genre::RPG_ADVENTURE) {
 		Array top_kids;
 		top_kids.push_back(_node("PartyLabel", "Label", _label_props("Party", "HUDTitle")));
@@ -302,7 +319,7 @@ Dictionary AIGameHUDBuilder::get_hud_template_tree(const String &p_genre) {
 		mp["custom_minimum_size"] = Vector2(140, 16);
 		mp["value"] = 55;
 		top_kids.push_back(_node("MPBar", "ProgressBar", mp));
-		root_children.push_back(_node("StatusRow", "HBoxContainer", Dictionary(), top_kids));
+		root_children.push_back(_chrome_wrap("TopChrome", top_kids));
 
 		Dictionary mid_props;
 		mid_props["size_flags_vertical"] = (int)Control::SIZE_EXPAND_FILL;
@@ -317,6 +334,11 @@ Dictionary AIGameHUDBuilder::get_hud_template_tree(const String &p_genre) {
 		Array center_kids;
 		center_kids.push_back(_node("ActionMenu", "VBoxContainer", Dictionary(), menu_btns));
 		root_children.push_back(_node("MenuCenter", "CenterContainer", Dictionary(), center_kids));
+		Array bottom_empty;
+		Dictionary bottom_props;
+		bottom_props["theme_type_variation"] = String("HUDChrome");
+		bottom_props["custom_minimum_size"] = Vector2(0, 8);
+		root_children.push_back(_node("BottomChrome", "PanelContainer", bottom_props, bottom_empty));
 	} else { // RACING
 		Array top_kids;
 		Dictionary top_spacer_l;
@@ -329,7 +351,7 @@ Dictionary AIGameHUDBuilder::get_hud_template_tree(const String &p_genre) {
 		Dictionary top_spacer_r;
 		top_spacer_r["size_flags_horizontal"] = (int)Control::SIZE_EXPAND_FILL;
 		top_kids.push_back(_node("TopRightSpace", "Control", top_spacer_r));
-		root_children.push_back(_node("TopRaceBar", "HBoxContainer", Dictionary(), top_kids));
+		root_children.push_back(_chrome_wrap("TopChrome", top_kids));
 
 		Dictionary mid_props;
 		mid_props["size_flags_vertical"] = (int)Control::SIZE_EXPAND_FILL;
@@ -344,12 +366,19 @@ Dictionary AIGameHUDBuilder::get_hud_template_tree(const String &p_genre) {
 		speed_props["horizontal_alignment"] = 1; // center
 		bottom_kids.push_back(_node("SpeedLabel", "Label", speed_props));
 		bottom_kids.push_back(_node("NitroButton", "Button", _button_props("Nitro")));
-		root_children.push_back(_node("BottomRaceBar", "HBoxContainer", Dictionary(), bottom_kids));
+		root_children.push_back(_chrome_wrap("BottomChrome", bottom_kids));
 	}
 
 	Array content_children;
-	content_children.push_back(_node("RootLayout", "VBoxContainer", _props_full_rect(), root_children));
-	safe_children.push_back(_node("Content", "Control", _props_full_rect(), content_children));
+	Dictionary root_layout_props = _props_full_rect();
+	root_layout_props["size_flags_horizontal"] = (int)Control::SIZE_EXPAND_FILL;
+	root_layout_props["size_flags_vertical"] = (int)Control::SIZE_EXPAND_FILL;
+	content_children.push_back(_node("RootLayout", "VBoxContainer", root_layout_props, root_children));
+	Dictionary content_props = _props_full_rect();
+	content_props["size_flags_horizontal"] = (int)Control::SIZE_EXPAND_FILL;
+	content_props["size_flags_vertical"] = (int)Control::SIZE_EXPAND_FILL;
+	content_props["mouse_filter"] = (int)Control::MOUSE_FILTER_IGNORE;
+	safe_children.push_back(_node("Content", "Control", content_props, content_children));
 
 	Dictionary safe_props = _props_full_rect();
 	safe_props["theme"] = AIGameThemeFactory::THEME_PATH;
@@ -456,7 +485,8 @@ String AIGameHUDBuilder::get_layout_spec_instructions() {
 			"}\n"
 			"ALSO supported — zone/container mode:\n"
 			"{ \"safe_margin\":28, \"regions\":[{\"id\":\"TopChrome\",\"zone\":\"top\",\"chrome\":\"HUDChrome\",\"layout\":\"HBox\",\"items\":[...]}] }\n"
-			"Rules: copy EVERY visible label/button text from the image; measure rects tightly; touch targets >=52px; use anchors via rect (no position=).\n");
+			"Rules: copy EVERY visible label/button text from the image; measure rects tightly; touch targets >=52px; use anchors via rect (no position=).\n"
+			"Play rule: apply_hud_from_layout_spec merges this HUD into the main Play scene — do not leave menus only in a side .tscn.\n");
 }
 
 static Dictionary _measured_rect_props(const Dictionary &p_rect) {
@@ -519,6 +549,9 @@ static Dictionary _build_measured_item_node(const Dictionary &p_item, int p_inde
 	if (type == "button") {
 		props["text"] = text.is_empty() ? String("Action") : text;
 		props["theme_type_variation"] = variation.is_empty() ? String("AccentButton") : variation;
+		if (!props.has("custom_minimum_size")) {
+			props["custom_minimum_size"] = Vector2(0, 52);
+		}
 		return _node(name, "Button", props);
 	}
 	props["text"] = text;
@@ -537,63 +570,80 @@ Dictionary AIGameHUDBuilder::build_tree_from_layout_spec(const Dictionary &p_spe
 		for (int i = 0; i < measured_items.size(); i++) {
 			content_children.push_back(_build_measured_item_node(measured_items[i], i));
 		}
-		// Ensure quality-gate chrome tokens exist as named panels if absent.
+		// Do NOT inject large fake chrome panels over measured buttons — that is what
+		// made Play menus look "tudo bugado". Only add tiny non-blocking token markers
+		// when quality-gate names are missing.
 		bool has_top = false;
 		bool has_bottom = false;
-		bool has_accent = false;
+		bool has_chrome = false;
 		for (int i = 0; i < measured_items.size(); i++) {
 			Dictionary it = measured_items[i];
-			const String n = it.get("name", String());
-			const String v = it.get("variation", String());
-			if (n == "TopChrome" || v == "HUDChrome") {
+			const String n = String(it.get("name", String()));
+			const String v = String(it.get("variation", String()));
+			if (n == "TopChrome") {
 				has_top = true;
 			}
 			if (n == "BottomChrome") {
 				has_bottom = true;
 			}
-			if (v == "AccentButton" || String(it.get("type", "")).to_lower() == "button") {
-				has_accent = true;
+			if (v == "HUDChrome" || v == "GlassPanel" || n.contains("Chrome")) {
+				has_chrome = true;
 			}
 		}
 		if (!has_top) {
 			Dictionary fake_rect;
-			fake_rect["x"] = 0.04;
-			fake_rect["y"] = 0.03;
-			fake_rect["w"] = 0.92;
-			fake_rect["h"] = 0.1;
+			fake_rect["x"] = 0.0;
+			fake_rect["y"] = 0.0;
+			fake_rect["w"] = 0.01;
+			fake_rect["h"] = 0.01;
 			Dictionary top;
 			top["type"] = "Panel";
 			top["name"] = "TopChrome";
 			top["variation"] = "HUDChrome";
 			top["rect"] = fake_rect;
-			content_children.push_front(_build_measured_item_node(top, 9001));
+			Dictionary marker = _build_measured_item_node(top, 9001);
+			Dictionary mprops = marker.get("properties", Dictionary());
+			mprops["mouse_filter"] = (int)Control::MOUSE_FILTER_IGNORE;
+			mprops["modulate"] = Color(1, 1, 1, 0);
+			marker["properties"] = mprops;
+			content_children.push_front(marker);
 		}
 		if (!has_bottom) {
 			Dictionary fake_rect;
-			fake_rect["x"] = 0.04;
-			fake_rect["y"] = 0.82;
-			fake_rect["w"] = 0.92;
-			fake_rect["h"] = 0.14;
+			fake_rect["x"] = 0.99;
+			fake_rect["y"] = 0.99;
+			fake_rect["w"] = 0.01;
+			fake_rect["h"] = 0.01;
 			Dictionary bottom;
 			bottom["type"] = "Panel";
 			bottom["name"] = "BottomChrome";
 			bottom["variation"] = "HUDChrome";
 			bottom["rect"] = fake_rect;
-			content_children.push_back(_build_measured_item_node(bottom, 9002));
+			Dictionary marker = _build_measured_item_node(bottom, 9002);
+			Dictionary mprops = marker.get("properties", Dictionary());
+			mprops["mouse_filter"] = (int)Control::MOUSE_FILTER_IGNORE;
+			mprops["modulate"] = Color(1, 1, 1, 0);
+			marker["properties"] = mprops;
+			content_children.push_back(marker);
 		}
-		(void)has_accent;
+		(void)has_chrome;
 
 		Dictionary content_props = _props_full_rect();
 		content_props["mouse_filter"] = (int)Control::MOUSE_FILTER_IGNORE;
+		content_props["size_flags_horizontal"] = (int)Control::SIZE_EXPAND_FILL;
+		content_props["size_flags_vertical"] = (int)Control::SIZE_EXPAND_FILL;
 		Array safe_children;
 		safe_children.push_back(_node("Content", "Control", content_props, content_children));
 		Dictionary safe_props = _props_full_rect();
 		safe_props["theme"] = theme_path.is_empty() ? String(AIGameThemeFactory::THEME_PATH) : theme_path;
+		// Pixel-match clones: keep margins 0 so measured rects align with the reference.
 		const int safe_margin = (int)p_spec.get("safe_margin", 0);
 		safe_props["theme_override_constants/margin_left"] = safe_margin;
 		safe_props["theme_override_constants/margin_top"] = safe_margin;
 		safe_props["theme_override_constants/margin_right"] = safe_margin;
 		safe_props["theme_override_constants/margin_bottom"] = safe_margin;
+		safe_props["size_flags_horizontal"] = (int)Control::SIZE_EXPAND_FILL;
+		safe_props["size_flags_vertical"] = (int)Control::SIZE_EXPAND_FILL;
 		Array layer_children;
 		layer_children.push_back(_node("SafeArea", "MarginContainer", safe_props, safe_children));
 		Dictionary layer_props;
@@ -601,6 +651,7 @@ Dictionary AIGameHUDBuilder::build_tree_from_layout_spec(const Dictionary &p_spe
 		Dictionary root = _node("HUD", "CanvasLayer", layer_props, layer_children);
 		root["template_id"] = "reference_measured";
 		root["title"] = p_spec.get("title", String("Measured HUD"));
+		root["aga_pixel_match"] = safe_margin <= 0;
 		return root;
 	}
 

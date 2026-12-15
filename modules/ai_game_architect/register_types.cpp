@@ -41,6 +41,7 @@
 #include "ai_game_hud_clone.h"
 #include "ai_game_orchestrator.h"
 #include "ai_game_theme_factory.h"
+#include "ai_game_world3d.h"
 
 #include "core/object/class_db.h"
 
@@ -57,6 +58,7 @@ void initialize_ai_game_architect_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(AIGameGitHubImport);
 		GDREGISTER_CLASS(AIGameGameScaffolder);
 		GDREGISTER_CLASS(AIGameEngineKnowledge);
+		GDREGISTER_CLASS(AIGameWorld3D);
 		GDREGISTER_CLASS(AIGameAssetLibrary);
 		GDREGISTER_CLASS(AIGameAutocorrector);
 		GDREGISTER_CLASS(AIGameArchitectTools);
