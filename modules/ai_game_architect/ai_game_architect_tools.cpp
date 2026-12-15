@@ -36,6 +36,7 @@
 #include "ai_game_engine_knowledge.h"
 #include "ai_game_game_scaffolder.h"
 #include "ai_game_hud_builder.h"
+#include "ai_game_hud_clone.h"
 #include "ai_game_theme_factory.h"
 
 #include "core/config/project_settings.h"
@@ -527,6 +528,49 @@ Dictionary AIGameArchitectTools::get_tool_schemas() const {
 		params["properties"] = props;
 		add("get_hud_layout_spec_help", "Return the JSON schema/instructions for layout_spec used by apply_hud_from_layout_spec.", params);
 	}
+	{
+		Dictionary props;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("extract_hud_skin_from_reference", "Sample colors/radii/spacing from the attached HUD reference and write reference_hud_theme.tres.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary icon_rects;
+		icon_rects["type"] = "array";
+		icon_rects["description"] = "Array of {name,x,y,w,h} normalized rects to crop as PNG icons.";
+		props["icon_rects"] = icon_rects;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		Array req;
+		req.push_back("icon_rects");
+		params["required"] = req;
+		add("crop_hud_icons_from_reference", "Crop icon/sprite regions from the HUD reference image for TextureRect buttons.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary preview_path;
+		preview_path["type"] = "string";
+		preview_path["description"] = "Optional path; default captures viewport to the clone preview path.";
+		props["preview_path"] = preview_path;
+		Dictionary pass_threshold;
+		pass_threshold["type"] = "number";
+		pass_threshold["default"] = 0.82;
+		props["pass_threshold"] = pass_threshold;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("compare_hud_to_reference", "Diff reference vs HUD preview (MAE/structural). Writes heatmap and returns similarity score.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("get_hud_clone_status", "Return reference/skin/last compare status and clone workflow instructions.", params);
+	}
 
 	return schemas;
 }
@@ -618,6 +662,18 @@ Dictionary AIGameArchitectTools::call_tool(const String &p_name, const Dictionar
 	}
 	if (p_name == "get_hud_layout_spec_help") {
 		return get_hud_layout_spec_help();
+	}
+	if (p_name == "extract_hud_skin_from_reference") {
+		return extract_hud_skin_from_reference();
+	}
+	if (p_name == "crop_hud_icons_from_reference") {
+		return crop_hud_icons_from_reference(p_args.get("icon_rects", Array()));
+	}
+	if (p_name == "compare_hud_to_reference") {
+		return compare_hud_to_reference(p_args.get("preview_path", String()), p_args.get("pass_threshold", 0.82));
+	}
+	if (p_name == "get_hud_clone_status") {
+		return get_hud_clone_status();
 	}
 
 	Dictionary err;
@@ -877,7 +933,7 @@ void AIGameArchitectTools::_apply_properties(Object *p_obj, const Dictionary &p_
 			}
 		}
 
-		if (key == "theme" && value.get_type() == Variant::STRING) {
+		if ((key == "theme" || key == "texture" || key == "icon") && value.get_type() == Variant::STRING) {
 			Ref<Resource> res = ResourceLoader::load(value);
 			p_obj->set(key, res);
 			continue;
@@ -1595,24 +1651,161 @@ Dictionary AIGameArchitectTools::get_hud_layout_spec_help() const {
 	Dictionary out;
 	out["ok"] = true;
 	out["instructions"] = AIGameHUDBuilder::get_layout_spec_instructions();
+	out["clone_workflow"] = AIGameHUDClone::clone_workflow_instructions();
 	out["reference"] = get_hud_reference();
+	out["recommended_theme"] = AIGameHUDClone::REFERENCE_THEME_PATH;
+	out["recommended_mode"] = "measured";
 	return out;
+}
+
+Dictionary AIGameArchitectTools::extract_hud_skin_from_reference() {
+	Dictionary out;
+	if (!has_hud_reference()) {
+		out["ok"] = false;
+		out["error"] = "no_reference";
+		return out;
+	}
+	const String path = hud_reference.get("path", String());
+	Dictionary extracted = AIGameHUDClone::extract_skin_from_image(path);
+	if (!(bool)extracted.get("ok", false)) {
+		return extracted;
+	}
+	hud_skin = extracted.get("skin", Dictionary());
+	Dictionary saved = AIGameHUDClone::save_reference_theme(hud_skin);
+#ifdef TOOLS_ENABLED
+	if ((bool)saved.get("ok", false) && EditorInterface::get_singleton()) {
+		EditorInterface::get_singleton()->get_resource_filesystem()->update_file(AIGameHUDClone::REFERENCE_THEME_PATH);
+	}
+#endif
+	out["ok"] = (bool)saved.get("ok", false);
+	out["skin"] = hud_skin;
+	out["theme_path"] = saved.get("path", String());
+	out["save"] = saved;
+	out["next_step"] = "Build measured layout_spec with theme_path set to the reference theme, then apply_hud_from_layout_spec.";
+	return out;
+}
+
+Dictionary AIGameArchitectTools::crop_hud_icons_from_reference(const Array &p_icon_rects) {
+	if (!has_hud_reference()) {
+		Dictionary out;
+		out["ok"] = false;
+		out["error"] = "no_reference";
+		return out;
+	}
+	Dictionary cropped = AIGameHUDClone::crop_icons_from_reference(hud_reference.get("path", String()), p_icon_rects);
+#ifdef TOOLS_ENABLED
+	if ((bool)cropped.get("ok", false) && EditorInterface::get_singleton()) {
+		Array icons = cropped.get("icons", Array());
+		for (int i = 0; i < icons.size(); i++) {
+			Dictionary it = icons[i];
+			EditorInterface::get_singleton()->get_resource_filesystem()->update_file(String(it.get("path", "")));
+		}
+	}
+#endif
+	return cropped;
+}
+
+Dictionary AIGameArchitectTools::compare_hud_to_reference(const String &p_preview_path, float p_pass_threshold) {
+	Dictionary out;
+	if (!has_hud_reference()) {
+		out["ok"] = false;
+		out["error"] = "no_reference";
+		return out;
+	}
+	String preview = p_preview_path;
+	if (preview.is_empty()) {
+		Dictionary cap = capture_viewport_preview(AIGameHUDClone::LAST_PREVIEW_PATH, false, 0);
+		if (!(bool)cap.get("ok", false)) {
+			out["ok"] = false;
+			out["error"] = "preview_capture_failed";
+			out["capture"] = cap;
+			out["hint"] = "Open the HUD scene in the 2D editor (or Play once) so the viewport has pixels, then retry.";
+			return out;
+		}
+		preview = cap.get("path", String(AIGameHUDClone::LAST_PREVIEW_PATH));
+	}
+	last_hud_preview_path = preview;
+	Dictionary cmp = AIGameHUDClone::compare_images(hud_reference.get("path", String()), preview, p_pass_threshold);
+	last_compare = cmp;
+	cmp["clone_workflow"] = AIGameHUDClone::clone_workflow_instructions();
+	if (!(bool)cmp.get("passed", false)) {
+		cmp["refine"] = "Send measured layout_spec deltas (move/resize rects, recolor via extract_hud_skin_from_reference) then re-apply and compare again.";
+	}
+	return cmp;
+}
+
+Dictionary AIGameArchitectTools::get_hud_clone_status() const {
+	Dictionary out;
+	out["ok"] = true;
+	out["reference"] = get_hud_reference();
+	out["has_skin"] = !hud_skin.is_empty();
+	out["skin"] = hud_skin;
+	out["last_compare"] = last_compare;
+	out["last_preview_path"] = last_hud_preview_path;
+	out["theme_path"] = AIGameHUDClone::REFERENCE_THEME_PATH;
+	out["workflow"] = AIGameHUDClone::clone_workflow_instructions();
+	return out;
+}
+
+Dictionary AIGameArchitectTools::prepare_hud_clone_feedback_images() const {
+	Dictionary out;
+	Array images;
+	if (has_hud_reference()) {
+		Dictionary ref = AIGameHUDClone::encode_image_for_gemini(hud_reference.get("path", String()), 1024);
+		if ((bool)ref.get("ok", false)) {
+			ref["role_label"] = "reference";
+			images.push_back(ref);
+		}
+	}
+	if (!last_hud_preview_path.is_empty() && FileAccess::exists(last_hud_preview_path)) {
+		Dictionary prev = AIGameHUDClone::encode_image_for_gemini(last_hud_preview_path, 1024);
+		if ((bool)prev.get("ok", false)) {
+			prev["role_label"] = "preview";
+			images.push_back(prev);
+		}
+	}
+	if (FileAccess::exists(AIGameHUDClone::DIFF_PATH)) {
+		Dictionary diff = AIGameHUDClone::encode_image_for_gemini(AIGameHUDClone::DIFF_PATH, 1024);
+		if ((bool)diff.get("ok", false)) {
+			diff["role_label"] = "diff_heatmap";
+			images.push_back(diff);
+		}
+	}
+	out["ok"] = !images.is_empty();
+	out["images"] = images;
+	out["count"] = images.size();
+	out["last_compare"] = last_compare;
+	return out;
+}
+
+String AIGameArchitectTools::get_last_hud_preview_path() const {
+	return last_hud_preview_path;
 }
 
 Dictionary AIGameArchitectTools::apply_hud_from_layout_spec(const Dictionary &p_layout_spec, const String &p_scene_path, bool p_save) {
 	ensure_design_system();
-	Dictionary tree = AIGameHUDBuilder::build_tree_from_layout_spec(p_layout_spec);
+	Dictionary spec = p_layout_spec;
+	if (!spec.has("theme_path") && FileAccess::exists(AIGameHUDClone::REFERENCE_THEME_PATH)) {
+		spec["theme_path"] = AIGameHUDClone::REFERENCE_THEME_PATH;
+	}
+	if (!spec.has("mode") && spec.has("items")) {
+		spec["mode"] = "measured";
+	}
+	Dictionary tree = AIGameHUDBuilder::build_tree_from_layout_spec(spec);
 	String path = p_scene_path;
 	if (path.is_empty()) {
 		path = "res://scenes/hud_from_reference.tscn";
 	}
 	Dictionary created = create_or_update_scene(path, tree, p_save);
-	created["layout_title"] = p_layout_spec.get("title", String());
+	created["layout_title"] = spec.get("title", String());
+	created["mode"] = spec.get("mode", String());
+	created["theme_path"] = spec.get("theme_path", String());
 	created["from_reference"] = get_hud_reference();
 	Dictionary auto_fix = run_autocorrect_cycle(1);
 	created["autocorrect"] = auto_fix;
-	created["next_step"] = "Open the HUD scene, then capture_viewport_preview and visually compare to the reference image; refine layout_spec if needed.";
+	created["next_step"] = "Open scenes/hud_from_reference.tscn, then compare_hud_to_reference (auto-captures viewport). If failed, refine measured rects using the diff heatmap.";
 	created["studio_rules"] = AIGameAAAAPack::studio_hud_rules_text();
+	created["clone_workflow"] = AIGameHUDClone::clone_workflow_instructions();
 	return created;
 }
 
@@ -1650,4 +1843,10 @@ void AIGameArchitectTools::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("apply_hud_from_layout_spec", "layout_spec", "scene_path", "save"), &AIGameArchitectTools::apply_hud_from_layout_spec, DEFVAL(String()), DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("get_hud_layout_spec_help"), &AIGameArchitectTools::get_hud_layout_spec_help);
 	ClassDB::bind_method(D_METHOD("has_hud_reference"), &AIGameArchitectTools::has_hud_reference);
+	ClassDB::bind_method(D_METHOD("extract_hud_skin_from_reference"), &AIGameArchitectTools::extract_hud_skin_from_reference);
+	ClassDB::bind_method(D_METHOD("crop_hud_icons_from_reference", "icon_rects"), &AIGameArchitectTools::crop_hud_icons_from_reference);
+	ClassDB::bind_method(D_METHOD("compare_hud_to_reference", "preview_path", "pass_threshold"), &AIGameArchitectTools::compare_hud_to_reference, DEFVAL(String()), DEFVAL(0.82));
+	ClassDB::bind_method(D_METHOD("get_hud_clone_status"), &AIGameArchitectTools::get_hud_clone_status);
+	ClassDB::bind_method(D_METHOD("prepare_hud_clone_feedback_images"), &AIGameArchitectTools::prepare_hud_clone_feedback_images);
+	ClassDB::bind_method(D_METHOD("get_last_hud_preview_path"), &AIGameArchitectTools::get_last_hud_preview_path);
 }

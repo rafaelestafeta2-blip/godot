@@ -12,7 +12,7 @@ AAAA is a **destination**. The agent cannot memorize every engine line, but it *
 | Gameplay node suggestions | `suggest_nodes_for_gameplay` |
 | Playable scaffolds | `scaffold_mobile_game` — action / rpg / racing with HUDChrome glass bars |
 | Studio HUD tokens | `HUDChrome`, `GlassPanel`, `AccentButton`, `GhostButton`, pill bars, fade-in motion |
-| HUD from screenshot | Attach HUD image → Gemini vision → `apply_hud_from_layout_spec` → viewport compare |
+| HUD clone pipeline | Attach image → `extract_hud_skin_from_reference` → measured rects → `apply_hud_from_layout_spec` → `compare_hud_to_reference` (diff loop + multimodal refine) |
 | Anti-bug quality gate | `run_quality_gate` + `validate_gdscript_source` + autocorrect |
 | Android export preset | `configure_android_export` (Godot Project → Export → Android builds the APK) |
 | Android editor APK on-device | Build with `docs/ANDROID_BUILD.md` |

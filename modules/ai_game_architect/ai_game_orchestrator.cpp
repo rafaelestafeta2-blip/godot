@@ -174,7 +174,7 @@ void AIGameOrchestrator::_advance_phase_from_tool(const String &p_tool_name) {
 		phase = Phase::MECHANICS;
 		_set_agent_state(AgentState::WRITING_SCRIPT, p_tool_name);
 		mark_done("mechanics");
-	} else if (p_tool_name == "validate_hud" || p_tool_name == "apply_hud_template" || p_tool_name == "list_hud_templates" || p_tool_name == "ingest_hud_reference" || p_tool_name == "get_hud_reference" || p_tool_name == "apply_hud_from_layout_spec" || p_tool_name == "get_hud_layout_spec_help" || p_tool_name == "clear_hud_reference") {
+	} else if (p_tool_name == "validate_hud" || p_tool_name == "apply_hud_template" || p_tool_name == "list_hud_templates" || p_tool_name == "ingest_hud_reference" || p_tool_name == "get_hud_reference" || p_tool_name == "apply_hud_from_layout_spec" || p_tool_name == "get_hud_layout_spec_help" || p_tool_name == "clear_hud_reference" || p_tool_name == "extract_hud_skin_from_reference" || p_tool_name == "crop_hud_icons_from_reference" || p_tool_name == "compare_hud_to_reference" || p_tool_name == "get_hud_clone_status") {
 		phase = Phase::HUD_PREMIUM;
 		_set_agent_state(AgentState::BUILDING_HUD, p_tool_name);
 		mark_done("hud_premium");
@@ -264,12 +264,13 @@ String AIGameOrchestrator::_build_system_instruction() const {
 			"- HUDs: TopChrome+BottomChrome HUDChrome panels, AccentButton/GhostButton, GlassPanel overlays, Tween fade-in, no absolute Control positions.\n"
 			"- Prefer scaffold_mobile_game for starters; refine with describe_engine_class-backed edits.\n"
 			"- Game APK export is Godot built-in (Project > Export > Android). Do not reinvent exporters.\n"
-			"HUD REFERENCE MATCHING (when a screenshot/mockup image is attached in the user message):\n"
-			"- Study the image carefully: every visible button label, bar, chip, and zone (top/mid/bottom).\n"
-			"- Call get_hud_layout_spec_help, then apply_hud_from_layout_spec with a layout_spec that mirrors the reference (same texts, order, zones).\n"
-			"- Do NOT invent different button names than the image. Prefer HUDChrome/GlassPanel studio chrome while matching structure.\n"
-			"- Then capture_viewport_preview, compare mentally to the reference, and refine the layout_spec once if needed.\n"
-			"- Godot Controls cannot be a photographic clone of bitmap art; match layout, hierarchy, labels, and polish.\n"
+			"HUD CLONE (when a screenshot/mockup image is attached):\n"
+			"- Run extract_hud_skin_from_reference FIRST (palette/radii/spacing → reference theme).\n"
+			"- Call get_hud_layout_spec_help and build mode=\"measured\" layout_spec with rect:{x,y,w,h} in 0..1 for EVERY visible control (tight boxes).\n"
+			"- Copy button/label texts EXACTLY from the image. Optional crop_hud_icons_from_reference for icon chips.\n"
+			"- apply_hud_from_layout_spec → open scene → compare_hud_to_reference until similarity >= 0.82 (aim 0.92 NEAR_CLONE).\n"
+			"- If compare fails, use the diff heatmap + reference+preview images to adjust rects/colors and re-apply. Iterate.\n"
+			"- Controls cannot become a photographic bitmap; measured anchors + skin + icons + diff loop is the clone path.\n"
 			"Primary workflow for new games:\n"
 			"1) get_engine_systems_map + suggest_nodes_for_gameplay for the brief; refresh_asset_library / inspect_project_files\n"
 			"2) scaffold_mobile_game(genre, game_title) for a complete playable starter when it fits\n"
@@ -445,11 +446,14 @@ Dictionary AIGameOrchestrator::start_chat(const String &p_user_message) {
 	String prompt = String("User game request (ANDROID PHONE / native Godot):\n") + brief;
 	if (has_ref) {
 		prompt += String(
-				"\n\nA HUD REFERENCE IMAGE is attached above. "
-				"Your job is to recreate that HUD as closely as possible in Godot Controls: "
-				"same button labels, same top/bottom zones, same bars/chips order. "
-				"Call get_hud_layout_spec_help then apply_hud_from_layout_spec, then capture_viewport_preview and refine once if needed. "
-				"Use studio chrome (HUDChrome/GlassPanel/AccentButton) while matching the reference structure.");
+				"\n\nA HUD REFERENCE IMAGE is attached above. CLONE IT as closely as Godot Controls allow.\n"
+				"Mandatory pipeline:\n"
+				"1) extract_hud_skin_from_reference\n"
+				"2) get_hud_layout_spec_help → measured layout_spec with rects for every control + exact texts\n"
+				"3) optional crop_hud_icons_from_reference\n"
+				"4) apply_hud_from_layout_spec(theme_path=reference theme)\n"
+				"5) compare_hud_to_reference until passed (similarity>=0.82; target 0.92)\n"
+				"Iterate with measured rect deltas using the diff heatmap. Do not stop at a loose template.");
 		prompt += vformat("\nReference path=%s size=%dx%d", String(ref_meta.get("path", "")), (int)ref_meta.get("width", 0), (int)ref_meta.get("height", 0));
 	} else {
 		prompt += "\n\nPrefer scaffold_mobile_game for a complete playable starter, then refine. Reuse assets when useful. Always finish with a clean run_autocorrect_cycle.";
@@ -666,6 +670,37 @@ Dictionary AIGameOrchestrator::handle_gemini_response(const String &p_json_body)
 			}
 			fr["functionResponse"] = fr_inner;
 			response_parts.push_back(fr);
+
+			// Multimodal refine: after a failed visual compare, feed ref+preview+diff back to Gemini.
+			if (name == "compare_hud_to_reference" && tools.is_valid() && !(bool)result.get("passed", false) && (bool)result.get("ok", false)) {
+				Dictionary feedback = tools->prepare_hud_clone_feedback_images();
+				Array imgs = feedback.get("images", Array());
+				if (!imgs.is_empty()) {
+					Array vision_parts;
+					for (int vi = 0; vi < imgs.size(); vi++) {
+						Dictionary im = imgs[vi];
+						Dictionary inline_data;
+						inline_data["mime_type"] = im.get("mime", String("image/jpeg"));
+						inline_data["data"] = im.get("base64", String());
+						Dictionary image_part;
+						image_part["inline_data"] = inline_data;
+						vision_parts.push_back(image_part);
+					}
+					Dictionary text_part;
+					text_part["text"] = vformat(
+							"VISUAL DIFF FEEDBACK (similarity=%.3f, grade=%s). "
+							"Images above: reference, preview, diff heatmap (red=mismatch). "
+							"Adjust measured rects/texts/skin and re-apply_hud_from_layout_spec, then compare_hud_to_reference again.",
+							(float)result.get("similarity", 0.0),
+							String(result.get("grade", "NEEDS_REFINE")));
+					vision_parts.push_back(text_part);
+					Dictionary vision_content;
+					vision_content["role"] = "user";
+					vision_content["parts"] = vision_parts;
+					gemini_contents.push_back(vision_content);
+					_append_chat("assistant", "Attached reference+preview+diff for multimodal refine.", "status");
+				}
+			}
 		}
 
 		Dictionary function_content;

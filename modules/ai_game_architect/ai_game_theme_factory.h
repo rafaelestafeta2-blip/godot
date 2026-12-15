@@ -46,6 +46,7 @@ protected:
 
 public:
 	static Ref<Theme> create_base_game_theme();
+	static Ref<Theme> create_theme_from_tokens(const Dictionary &p_token_overrides);
 	static Error ensure_design_system_on_disk(const String &p_project_dir = String());
 	static Dictionary get_design_tokens();
 	static String get_hud_ui_rules_text();

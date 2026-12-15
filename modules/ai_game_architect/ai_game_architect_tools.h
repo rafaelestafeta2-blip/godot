@@ -111,10 +111,19 @@ public:
 	Dictionary apply_hud_from_layout_spec(const Dictionary &p_layout_spec, const String &p_scene_path = String(), bool p_save = true);
 	Dictionary get_hud_layout_spec_help() const;
 	bool has_hud_reference() const;
+	Dictionary extract_hud_skin_from_reference();
+	Dictionary crop_hud_icons_from_reference(const Array &p_icon_rects);
+	Dictionary compare_hud_to_reference(const String &p_preview_path = String(), float p_pass_threshold = 0.82f);
+	Dictionary get_hud_clone_status() const;
+	Dictionary prepare_hud_clone_feedback_images() const; // encode ref+preview(+diff) for multimodal refine
+	String get_last_hud_preview_path() const;
 
 	AIGameArchitectTools();
 	~AIGameArchitectTools();
 
 private:
 	Dictionary hud_reference; // session-scoped vision reference {ok,path,mime,base64,width,height,...}
+	Dictionary hud_skin;
+	Dictionary last_compare;
+	String last_hud_preview_path;
 };

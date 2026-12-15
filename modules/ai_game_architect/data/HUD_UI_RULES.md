@@ -10,4 +10,5 @@ Match Google AI Studio polish: glass chrome, clear hierarchy, breathing space, s
 6. Win/lose overlays live inside a `GlassPanel`; fade chrome in with Tween.
 7. One job per section (top status / playfield gap / bottom actions). No floating badge clutter.
 8. Before inventing UI node types, call `describe_engine_class` / `search_engine_api`.
-9. When a HUD reference image is attached: extract a `layout_spec`, call `apply_hud_from_layout_spec`, then `capture_viewport_preview` and refine once. Match labels/buttons/zones; Controls cannot photographically clone bitmap art.
+9. HUD clone pipeline when a reference image is attached:
+   `extract_hud_skin_from_reference` → measured `layout_spec` with rects → optional icon crops → `apply_hud_from_layout_spec` → `compare_hud_to_reference` until similarity ≥ 0.82 (target 0.92). Iterate with the diff heatmap. Controls still cannot become a photographic bitmap.

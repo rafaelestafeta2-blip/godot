@@ -147,7 +147,15 @@ String AIGameThemeFactory::get_hud_ui_rules_text() {
 }
 
 Ref<Theme> AIGameThemeFactory::create_base_game_theme() {
+	return create_theme_from_tokens(Dictionary());
+}
+
+Ref<Theme> AIGameThemeFactory::create_theme_from_tokens(const Dictionary &p_token_overrides) {
 	Dictionary t = get_design_tokens();
+	Array keys = p_token_overrides.keys();
+	for (int i = 0; i < keys.size(); i++) {
+		t[keys[i]] = p_token_overrides[keys[i]];
+	}
 	const Color panel_glass = t["panel_glass"];
 	const Color panel_glass_strong = t["panel_glass_strong"];
 	const Color accent = t["accent"];
@@ -157,6 +165,12 @@ Ref<Theme> AIGameThemeFactory::create_base_game_theme() {
 	const int radius_sm = t["radius_sm"];
 	const int radius_lg = t["radius_lg"];
 	const int touch_min = t["touch_min_height"];
+	const Color chrome_bg = t.get("chrome_bg", Color(0.07f, 0.09f, 0.13f, 0.82f));
+	const int title_size = (int)t.get("title_font_size", 30);
+	const int caption_size = (int)t.get("caption_font_size", 14);
+	const int button_font = (int)t.get("button_font_size", 17);
+	const int h_sep = (int)t.get("h_separation", 12);
+	const int v_sep = (int)t.get("v_separation", 12);
 
 	Ref<Theme> theme;
 	theme.instantiate();
@@ -191,12 +205,12 @@ Ref<Theme> AIGameThemeFactory::create_base_game_theme() {
 	theme->set_font_size("font_size", "Label", 16);
 
 	theme->set_type_variation("HUDTitle", "Label");
-	theme->set_font_size("font_size", "HUDTitle", 30);
+	theme->set_font_size("font_size", "HUDTitle", title_size);
 	theme->set_color("font_color", "HUDTitle", text_primary);
 	theme->set_constant("shadow_offset_y", "HUDTitle", 2);
 
 	theme->set_type_variation("HUDCaption", "Label");
-	theme->set_font_size("font_size", "HUDCaption", 14);
+	theme->set_font_size("font_size", "HUDCaption", caption_size);
 	theme->set_color("font_color", "HUDCaption", text_muted);
 
 	theme->set_type_variation("HUDChip", "Label");
@@ -206,8 +220,8 @@ Ref<Theme> AIGameThemeFactory::create_base_game_theme() {
 	theme->set_type_variation("GlassPanel", "PanelContainer");
 	theme->set_stylebox("panel", "GlassPanel", panel);
 
-	// Studio chrome bar (top status / bottom tray).
-	Ref<StyleBoxFlat> chrome = _make_glass_panel(Color(0.07f, 0.09f, 0.13f, 0.82f), radius_lg, 0.28f);
+	// Studio chrome bar (top status / bottom tray) — skin can override chrome_bg.
+	Ref<StyleBoxFlat> chrome = _make_glass_panel(chrome_bg, radius_lg, 0.28f);
 	chrome->set_content_margin_individual(16, 12, 16, 12);
 	chrome->set_shadow_size(18);
 	chrome->set_shadow_color(Color(0, 0, 0, 0.35f));
@@ -224,8 +238,9 @@ Ref<Theme> AIGameThemeFactory::create_base_game_theme() {
 	theme->set_stylebox("normal", "AccentButton", accent_btn);
 	theme->set_stylebox("hover", "AccentButton", accent_btn_hover);
 	theme->set_stylebox("pressed", "AccentButton", accent_btn_pressed);
-	theme->set_color("font_color", "AccentButton", Color(0.04f, 0.07f, 0.09f, 1.0f));
-	theme->set_font_size("font_size", "AccentButton", 17);
+	const Color accent_font = accent.get_luminance() > 0.55f ? Color(0.04f, 0.07f, 0.09f, 1.0f) : text_primary;
+	theme->set_color("font_color", "AccentButton", accent_font);
+	theme->set_font_size("font_size", "AccentButton", button_font);
 	theme->set_constant("minimum_height", "AccentButton", touch_min);
 
 	theme->set_type_variation("GhostButton", "Button");
@@ -261,8 +276,8 @@ Ref<Theme> AIGameThemeFactory::create_base_game_theme() {
 	theme->set_color("font_color", "LineEdit", text_primary);
 	theme->set_color("font_placeholder_color", "LineEdit", text_muted);
 
-	theme->set_constant("separation", "HBoxContainer", 12);
-	theme->set_constant("separation", "VBoxContainer", 12);
+	theme->set_constant("separation", "HBoxContainer", h_sep);
+	theme->set_constant("separation", "VBoxContainer", v_sep);
 	const int safe_margin = (int)t["safe_margin"];
 	theme->set_constant("margin_left", "MarginContainer", safe_margin);
 	theme->set_constant("margin_top", "MarginContainer", safe_margin);
@@ -305,6 +320,7 @@ Error AIGameThemeFactory::ensure_design_system_on_disk(const String &p_project_d
 
 void AIGameThemeFactory::_bind_methods() {
 	ClassDB::bind_static_method("AIGameThemeFactory", D_METHOD("create_base_game_theme"), &AIGameThemeFactory::create_base_game_theme);
+	ClassDB::bind_static_method("AIGameThemeFactory", D_METHOD("create_theme_from_tokens", "token_overrides"), &AIGameThemeFactory::create_theme_from_tokens);
 	ClassDB::bind_static_method("AIGameThemeFactory", D_METHOD("ensure_design_system_on_disk", "project_dir"), &AIGameThemeFactory::ensure_design_system_on_disk, DEFVAL(String()));
 	ClassDB::bind_static_method("AIGameThemeFactory", D_METHOD("get_design_tokens"), &AIGameThemeFactory::get_design_tokens);
 	ClassDB::bind_static_method("AIGameThemeFactory", D_METHOD("get_hud_ui_rules_text"), &AIGameThemeFactory::get_hud_ui_rules_text);
