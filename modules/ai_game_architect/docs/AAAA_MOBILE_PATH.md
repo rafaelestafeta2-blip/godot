@@ -4,15 +4,17 @@ Goal: match the “wow” of Android Studio / web-agent game builders, but outpu
 
 ## Honest framing
 
-AAAA is a **destination**, not a checkbox. This module now has a phone-first MVP leap:
+AAAA is a **destination**. The agent cannot magically memorize every line of engine C++, but it can **look up the whole live API**:
 
 | Capability | Status |
 |---|---|
-| One-shot playable mobile scaffold | `scaffold_mobile_game` (action / rpg / racing) |
+| Live ClassDB + EditorHelp docs | `search_engine_api`, `describe_engine_class`, `list_classes_inheriting`, `get_engine_systems_map` |
+| Gameplay node suggestions | `suggest_nodes_for_gameplay` |
+| One-shot playable mobile scaffold | `scaffold_mobile_game` (AAAA action pack: enemies, coins, goal, joystick, pause/win) |
 | Touch HUD + SafeArea + theme | Yes |
+| Quality gate + Android export preset | `run_quality_gate`, `configure_android_export` |
 | Gemini iterative refinement | Yes (needs API key + editor) |
-| Android editor APK validated here | Not yet (needs SDK on build machine) |
-| Full AAA content pipeline (art, audio, narrative, netcode) | Future hills |
+| Android editor APK on-device | Build with `docs/ANDROID_BUILD.md` |
 
 ## What to do on the phone
 

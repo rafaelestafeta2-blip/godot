@@ -150,7 +150,11 @@ void AIGameOrchestrator::_advance_phase_from_tool(const String &p_tool_name) {
 		phase = Phase::ARCHITECTURE;
 		_set_agent_state(AgentState::READING_SCENE, p_tool_name);
 		mark_done("architecture");
-	} else if (p_tool_name == "scaffold_mobile_game" || p_tool_name == "list_game_templates") {
+	} else if (p_tool_name == "get_engine_systems_map" || p_tool_name == "search_engine_api" || p_tool_name == "describe_engine_class" || p_tool_name == "list_classes_inheriting" || p_tool_name == "suggest_nodes_for_gameplay") {
+		phase = Phase::ARCHITECTURE;
+		_set_agent_state(AgentState::READING_SCENE, p_tool_name);
+		mark_done("architecture");
+	} else if (p_tool_name == "scaffold_mobile_game" || p_tool_name == "list_game_templates" || p_tool_name == "run_quality_gate" || p_tool_name == "configure_android_export") {
 		phase = Phase::SCENE_WORLD;
 		_set_agent_state(AgentState::BUILDING_HUD, p_tool_name);
 		mark_done("architecture");
@@ -250,13 +254,18 @@ String AIGameOrchestrator::_build_system_instruction() const {
 	return String(
 			"You are an autonomous Godot 4.x native game architect focused on ANDROID PHONES.\n"
 			"Build REAL native Godot games (not web/HTML5 toys). Prefer TOOL CALLS over prose.\n"
+			"ENGINE KNOWLEDGE RULE (mandatory):\n"
+			"- You do NOT invent node/class/method names from memory.\n"
+			"- Before using an unfamiliar API, call get_engine_systems_map and/or search_engine_api / describe_engine_class / list_classes_inheriting / suggest_nodes_for_gameplay.\n"
+			"- These tools read the LIVE ClassDB + official EditorHelp docs — that is how you understand the whole engine.\n"
 			"Primary workflow for new games:\n"
-			"1) list_game_templates / refresh_asset_library / inspect_project_files\n"
-			"2) scaffold_mobile_game(genre, game_title) — ONE-SHOT complete playable starter (world+scripts+touch HUD)\n"
-			"3) Iterate: write_gdscript, create_or_update_scene, apply_hud_template only when refining\n"
-			"4) run_autocorrect_cycle until clean, then summarize\n"
-			"Genres: action_mobile (platformer), rpg_adventure (touch combat), racing (lane racer).\n"
-			"Rules: typed GDScript 2.0; never absolute Control positions for HUD; always SafeArea + base_game_theme; touch targets >= 48px.\n"
+			"1) get_engine_systems_map + suggest_nodes_for_gameplay for the brief; refresh_asset_library / inspect_project_files\n"
+			"2) scaffold_mobile_game(genre, game_title) for a complete playable starter when it fits\n"
+			"3) run_quality_gate + configure_android_export\n"
+			"4) Iterate with describe_engine_class-backed write_gdscript / create_or_update_scene\n"
+			"5) run_autocorrect_cycle until clean, then summarize\n"
+			"Genres: action_mobile, rpg_adventure, racing.\n"
+			"Rules: typed GDScript 2.0; never absolute Control positions for HUD; SafeArea + base_game_theme; touch >= 48px.\n"
 			"Do not claim completion while autocorrect reports unclean errors.\n"
 			"When finished, reply with a short summary and no further function calls.\n\n") +
 			AIGameThemeFactory::get_hud_ui_rules_text() +

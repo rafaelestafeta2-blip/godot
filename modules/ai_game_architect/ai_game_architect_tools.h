@@ -96,6 +96,13 @@ public:
 	Dictionary run_autocorrect_cycle(int p_max_passes = 2);
 	Dictionary scaffold_mobile_game(const String &p_genre = "action_mobile", const String &p_game_title = String(), bool p_set_main_scene = true);
 	Dictionary list_game_templates();
+	Dictionary run_quality_gate();
+	Dictionary configure_android_export();
+	Dictionary get_engine_systems_map();
+	Dictionary search_engine_api(const String &p_query, int p_limit = 25);
+	Dictionary describe_engine_class(const String &p_class_name, bool p_include_methods = true, bool p_include_properties = true, bool p_include_signals = true, int p_max_items = 80);
+	Dictionary list_classes_inheriting(const String &p_base_class, int p_limit = 80);
+	Dictionary suggest_nodes_for_gameplay(const String &p_need, int p_limit = 20);
 
 	AIGameArchitectTools();
 	~AIGameArchitectTools();

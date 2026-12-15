@@ -8,7 +8,8 @@ Modular editor module that adds an autonomous game-creation agent surface to God
 2. **Gemini loop + chat UI** — function calling, phased plan, touch dock  
 3. **Autocorrect + HUD templates + asset library** — validation gate, genre HUDs, reusable assets  
 4. **Android editor readiness** — mobile safe-area/touch fixes + ARM64/Vulkan build docs  
-5. **AAAA mobile path (MVP)** — `scaffold_mobile_game` one-shot native playable starters (action/rpg/racing) + phone-first prompts  
+5. **AAAA mobile path** — rich `scaffold_mobile_game` + quality gate + Android export presets  
+6. **Full engine lookup** — live ClassDB + EditorHelp via `search_engine_api` / `describe_engine_class` / `get_engine_systems_map`  
 
 See `docs/AAAA_MOBILE_PATH.md`.
 

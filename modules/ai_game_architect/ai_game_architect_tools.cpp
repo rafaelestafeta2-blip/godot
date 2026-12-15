@@ -30,8 +30,10 @@
 
 #include "ai_game_architect_tools.h"
 
+#include "ai_game_aaaa_pack.h"
 #include "ai_game_asset_library.h"
 #include "ai_game_autocorrector.h"
+#include "ai_game_engine_knowledge.h"
 #include "ai_game_game_scaffolder.h"
 #include "ai_game_hud_builder.h"
 #include "ai_game_theme_factory.h"
@@ -368,6 +370,107 @@ Dictionary AIGameArchitectTools::get_tool_schemas() const {
 		params["properties"] = props;
 		add("list_game_templates", "List complete mobile game scaffold genres (not HUD-only).", params);
 	}
+	{
+		Dictionary props;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("run_quality_gate", "AAAA mobile starter checklist: required scripts/scene tokens must exist.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("configure_android_export", "Write Android arm64 export_presets.cfg and mobile project settings.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("get_engine_systems_map", "Overview of all major Godot native systems (physics, rendering, audio, navigation, XR, etc.).", params);
+	}
+	{
+		Dictionary props;
+		Dictionary query;
+		query["type"] = "string";
+		props["query"] = query;
+		Dictionary limit;
+		limit["type"] = "integer";
+		limit["default"] = 25;
+		props["limit"] = limit;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		Array req;
+		req.push_back("query");
+		params["required"] = req;
+		add("search_engine_api", "Search the LIVE engine ClassDB + official docs for classes/methods matching a query. Use before inventing APIs.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary class_name;
+		class_name["type"] = "string";
+		props["class_name"] = class_name;
+		Dictionary include_methods;
+		include_methods["type"] = "boolean";
+		include_methods["default"] = true;
+		props["include_methods"] = include_methods;
+		Dictionary include_properties;
+		include_properties["type"] = "boolean";
+		include_properties["default"] = true;
+		props["include_properties"] = include_properties;
+		Dictionary include_signals;
+		include_signals["type"] = "boolean";
+		include_signals["default"] = true;
+		props["include_signals"] = include_signals;
+		Dictionary max_items;
+		max_items["type"] = "integer";
+		max_items["default"] = 80;
+		props["max_items"] = max_items;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		Array req;
+		req.push_back("class_name");
+		params["required"] = req;
+		add("describe_engine_class", "Full live description of a Godot class: inheritance, docs, methods, properties, signals from ClassDB/EditorHelp.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary base_class;
+		base_class["type"] = "string";
+		props["base_class"] = base_class;
+		Dictionary limit;
+		limit["type"] = "integer";
+		limit["default"] = 80;
+		props["limit"] = limit;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		Array req;
+		req.push_back("base_class");
+		params["required"] = req;
+		add("list_classes_inheriting", "List classes inheriting a base (e.g. Node2D, Control, PhysicsBody3D).", params);
+	}
+	{
+		Dictionary props;
+		Dictionary need;
+		need["type"] = "string";
+		props["need"] = need;
+		Dictionary limit;
+		limit["type"] = "integer";
+		limit["default"] = 20;
+		props["limit"] = limit;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		Array req;
+		req.push_back("need");
+		params["required"] = req;
+		add("suggest_nodes_for_gameplay", "Suggest concrete engine node classes for a gameplay need, then describe_engine_class them.", params);
+	}
 
 	return schemas;
 }
@@ -423,6 +526,27 @@ Dictionary AIGameArchitectTools::call_tool(const String &p_name, const Dictionar
 	}
 	if (p_name == "list_game_templates") {
 		return list_game_templates();
+	}
+	if (p_name == "run_quality_gate") {
+		return run_quality_gate();
+	}
+	if (p_name == "configure_android_export") {
+		return configure_android_export();
+	}
+	if (p_name == "get_engine_systems_map") {
+		return get_engine_systems_map();
+	}
+	if (p_name == "search_engine_api") {
+		return search_engine_api(p_args.get("query", String()), p_args.get("limit", 25));
+	}
+	if (p_name == "describe_engine_class") {
+		return describe_engine_class(p_args.get("class_name", String()), p_args.get("include_methods", true), p_args.get("include_properties", true), p_args.get("include_signals", true), p_args.get("max_items", 80));
+	}
+	if (p_name == "list_classes_inheriting") {
+		return list_classes_inheriting(p_args.get("base_class", String()), p_args.get("limit", 80));
+	}
+	if (p_name == "suggest_nodes_for_gameplay") {
+		return suggest_nodes_for_gameplay(p_args.get("need", String()), p_args.get("limit", 20));
 	}
 
 	Dictionary err;
@@ -487,20 +611,71 @@ Dictionary AIGameArchitectTools::inspect_project_files() {
 	out["other"] = Array();
 
 #ifdef TOOLS_ENABLED
-	EditorFileSystem *fs = EditorInterface::get_singleton()->get_resource_filesystem();
-	if (!fs) {
-		out["ok"] = false;
-		out["error"] = "filesystem_unavailable";
+	if (EditorInterface::get_singleton() && EditorInterface::get_singleton()->get_resource_filesystem()) {
+		_collect_filesystem(EditorInterface::get_singleton()->get_resource_filesystem()->get_filesystem(), out);
+		AIGameAssetLibrary::enrich_project_file_buckets(out);
+		out["project_name"] = ProjectSettings::get_singleton()->get_setting("application/config/name", "Unnamed");
+		out["asset_library_hint"] = "Call refresh_asset_library then list_reusable_assets/suggest_assets_for_task to reuse existing content.";
+		out["source"] = "editor_filesystem";
 		return out;
 	}
-	_collect_filesystem(fs->get_filesystem(), out);
-	AIGameAssetLibrary::enrich_project_file_buckets(out);
-	out["project_name"] = ProjectSettings::get_singleton()->get_setting("application/config/name", "Unnamed");
-	out["asset_library_hint"] = "Call refresh_asset_library then list_reusable_assets/suggest_assets_for_task to reuse existing content.";
-#else
-	out["ok"] = false;
-	out["error"] = "editor_only";
 #endif
+	// Fallback: walk res:// with DirAccess (works without EditorFileSystem).
+	Ref<DirAccess> da = DirAccess::open("res://");
+	if (da.is_null()) {
+		out["ok"] = false;
+		out["error"] = "res_unavailable";
+		return out;
+	}
+	List<String> stack;
+	stack.push_back("res://");
+	while (!stack.is_empty()) {
+		const String dir_path = stack.front()->get();
+		stack.pop_front();
+		Ref<DirAccess> d = DirAccess::open(dir_path);
+		if (d.is_null()) {
+			continue;
+		}
+		d->list_dir_begin();
+		String fn = d->get_next();
+		while (!fn.is_empty()) {
+			if (fn == "." || fn == "..") {
+				fn = d->get_next();
+				continue;
+			}
+			const String path = dir_path.path_join(fn);
+			if (d->current_is_dir()) {
+				if (fn != ".git" && fn != ".godot") {
+					stack.push_back(path);
+				}
+			} else {
+				const String ext = path.get_extension().to_lower();
+				String bucket = "other";
+				if (ext == "gd" || ext == "cs") {
+					bucket = "scripts";
+				} else if (ext == "tscn" || ext == "scn") {
+					bucket = "scenes";
+				} else if (ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "webp" || ext == "svg") {
+					bucket = "assets_2d";
+				} else if (ext == "glb" || ext == "gltf" || ext == "obj" || ext == "fbx") {
+					bucket = "assets_3d";
+				} else if (ext == "ogg" || ext == "wav" || ext == "mp3") {
+					bucket = "audio";
+				} else if (ext == "gdshader") {
+					bucket = "shaders";
+				} else if (ext == "tres" || ext == "theme" || ext == "res") {
+					bucket = path.containsn("theme") ? "themes" : "resources";
+				}
+				Array list = out.get(bucket, Array());
+				list.push_back(path);
+				out[bucket] = list;
+			}
+			fn = d->get_next();
+		}
+	}
+	AIGameAssetLibrary::enrich_project_file_buckets(out);
+	out["source"] = "dir_access_fallback";
+	out["project_name"] = ProjectSettings::get_singleton() ? ProjectSettings::get_singleton()->get_setting("application/config/name", "Unnamed") : "Unnamed";
 	return out;
 }
 
@@ -1132,12 +1307,33 @@ Dictionary AIGameArchitectTools::scaffold_mobile_game(const String &p_genre, con
 	Dictionary theme = ensure_design_system();
 	Dictionary player_write = write_gdscript("res://scripts/player.gd", AIGameGameScaffolder::player_script_source(genre));
 	Dictionary hud_write = write_gdscript("res://scripts/hud_controller.gd", AIGameGameScaffolder::hud_script_source(genre));
+	Dictionary enemy_write;
+	Dictionary coin_write;
+	Dictionary gm_write;
+	Dictionary joy_write;
+	if (genre == "action_mobile") {
+		enemy_write = write_gdscript("res://scripts/enemy.gd", AIGameAAAAPack::action_enemy_script());
+		coin_write = write_gdscript("res://scripts/coin.gd", AIGameAAAAPack::action_coin_script());
+		gm_write = write_gdscript("res://scripts/game_manager.gd", AIGameAAAAPack::action_game_manager_script());
+		joy_write = write_gdscript("res://scripts/virtual_joystick.gd", AIGameAAAAPack::action_joystick_script());
+	}
 	if (!(bool)player_write.get("ok", false) || !(bool)hud_write.get("ok", false)) {
 		out["ok"] = false;
 		out["error"] = "script_write_failed";
 		out["player"] = player_write;
 		out["hud"] = hud_write;
 		return out;
+	}
+	if (genre == "action_mobile") {
+		if (!(bool)enemy_write.get("ok", false) || !(bool)coin_write.get("ok", false) || !(bool)gm_write.get("ok", false) || !(bool)joy_write.get("ok", false)) {
+			out["ok"] = false;
+			out["error"] = "aaaa_pack_script_write_failed";
+			out["enemy"] = enemy_write;
+			out["coin"] = coin_write;
+			out["game_manager"] = gm_write;
+			out["joystick"] = joy_write;
+			return out;
+		}
 	}
 
 	const String scene_path = "res://scenes/main.tscn";
@@ -1177,6 +1373,8 @@ Dictionary AIGameArchitectTools::scaffold_mobile_game(const String &p_genre, con
 #endif
 
 	Dictionary auto_fix = run_autocorrect_cycle(2);
+	Dictionary quality = run_quality_gate();
+	Dictionary android = configure_android_export();
 	out["ok"] = true;
 	out["genre"] = genre;
 	out["game_title"] = title;
@@ -1184,14 +1382,71 @@ Dictionary AIGameArchitectTools::scaffold_mobile_game(const String &p_genre, con
 	Array scripts;
 	scripts.push_back("res://scripts/player.gd");
 	scripts.push_back("res://scripts/hud_controller.gd");
+	if (genre == "action_mobile") {
+		scripts.push_back("res://scripts/enemy.gd");
+		scripts.push_back("res://scripts/coin.gd");
+		scripts.push_back("res://scripts/game_manager.gd");
+		scripts.push_back("res://scripts/virtual_joystick.gd");
+	}
 	out["scripts"] = scripts;
 	out["design_system"] = theme;
 	out["player_script"] = player_write;
 	out["hud_script"] = hud_write;
 	out["autocorrect"] = auto_fix;
+	out["quality_gate"] = quality;
+	out["android_export"] = android;
 	out["template"] = AIGameGameScaffolder::describe_template(genre);
-	out["next_step"] = "Press Play on the Android editor. Touch controls are on-screen; refine with write_gdscript / create_or_update_scene.";
+	out["grade"] = quality.get("grade", "UNKNOWN");
+	out["next_step"] = "Press Play on the Android editor. Use virtual joystick + Jump/Dash/Fire. Reach the green goal. Then Export Android APK.";
 	return out;
+}
+
+Dictionary AIGameArchitectTools::run_quality_gate() {
+	return AIGameAAAAPack::run_static_quality_gate();
+}
+
+Dictionary AIGameArchitectTools::configure_android_export() {
+	Dictionary out;
+	const String path = "res://export_presets.cfg";
+	Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
+	if (f.is_null()) {
+		out["ok"] = false;
+		out["error"] = "cant_write_export_presets";
+		return out;
+	}
+	f->store_string(AIGameAAAAPack::android_export_presets_snippet());
+	f.unref();
+	if (ProjectSettings::get_singleton()) {
+		ProjectSettings::get_singleton()->set_setting("rendering/renderer/rendering_method", "mobile");
+		ProjectSettings::get_singleton()->set_setting("display/window/handheld/orientation", 0); // landscape default kept flexible
+		ProjectSettings::get_singleton()->set_setting("input_devices/pointing/emulate_touch_from_mouse", true);
+		ProjectSettings::get_singleton()->save();
+	}
+	out["ok"] = true;
+	out["path"] = path;
+	out["architectures"] = "arm64-v8a";
+	out["note"] = "Open Project > Export > Android after installing export templates / custom editor build.";
+	return out;
+}
+
+Dictionary AIGameArchitectTools::get_engine_systems_map() {
+	return AIGameEngineKnowledge::get_engine_systems_map();
+}
+
+Dictionary AIGameArchitectTools::search_engine_api(const String &p_query, int p_limit) {
+	return AIGameEngineKnowledge::search_engine_api(p_query, p_limit);
+}
+
+Dictionary AIGameArchitectTools::describe_engine_class(const String &p_class_name, bool p_include_methods, bool p_include_properties, bool p_include_signals, int p_max_items) {
+	return AIGameEngineKnowledge::describe_engine_class(p_class_name, p_include_methods, p_include_properties, p_include_signals, p_max_items);
+}
+
+Dictionary AIGameArchitectTools::list_classes_inheriting(const String &p_base_class, int p_limit) {
+	return AIGameEngineKnowledge::list_classes_inheriting(p_base_class, p_limit);
+}
+
+Dictionary AIGameArchitectTools::suggest_nodes_for_gameplay(const String &p_need, int p_limit) {
+	return AIGameEngineKnowledge::suggest_nodes_for_gameplay(p_need, p_limit);
 }
 
 void AIGameArchitectTools::_bind_methods() {
@@ -1214,4 +1469,11 @@ void AIGameArchitectTools::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("run_autocorrect_cycle", "max_passes"), &AIGameArchitectTools::run_autocorrect_cycle, DEFVAL(2));
 	ClassDB::bind_method(D_METHOD("scaffold_mobile_game", "genre", "game_title", "set_main_scene"), &AIGameArchitectTools::scaffold_mobile_game, DEFVAL("action_mobile"), DEFVAL(String()), DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("list_game_templates"), &AIGameArchitectTools::list_game_templates);
+	ClassDB::bind_method(D_METHOD("run_quality_gate"), &AIGameArchitectTools::run_quality_gate);
+	ClassDB::bind_method(D_METHOD("configure_android_export"), &AIGameArchitectTools::configure_android_export);
+	ClassDB::bind_method(D_METHOD("get_engine_systems_map"), &AIGameArchitectTools::get_engine_systems_map);
+	ClassDB::bind_method(D_METHOD("search_engine_api", "query", "limit"), &AIGameArchitectTools::search_engine_api, DEFVAL(25));
+	ClassDB::bind_method(D_METHOD("describe_engine_class", "class_name", "include_methods", "include_properties", "include_signals", "max_items"), &AIGameArchitectTools::describe_engine_class, DEFVAL(true), DEFVAL(true), DEFVAL(true), DEFVAL(80));
+	ClassDB::bind_method(D_METHOD("list_classes_inheriting", "base_class", "limit"), &AIGameArchitectTools::list_classes_inheriting, DEFVAL(80));
+	ClassDB::bind_method(D_METHOD("suggest_nodes_for_gameplay", "need", "limit"), &AIGameArchitectTools::suggest_nodes_for_gameplay, DEFVAL(20));
 }

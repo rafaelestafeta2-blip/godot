@@ -30,16 +30,19 @@
 
 #include "ai_game_autocorrector.h"
 
+#include "ai_game_aaaa_pack.h"
 #include "ai_game_architect_tools.h"
 #include "ai_game_hud_builder.h"
 #include "ai_game_theme_factory.h"
 
 #include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 #include "scene/gui/control.h"
 #include "scene/gui/margin_container.h"
 #include "scene/main/canvas_layer.h"
 #include "scene/main/node.h"
+#include "scene/resources/packed_scene.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_interface.h"
@@ -261,14 +264,27 @@ Dictionary AIGameAutocorrector::analyze_and_fix(const Ref<AIGameArchitectTools> 
 		issues.push_back(_issue("runtime_" + String(e.get("type", "error")), String(e.get("file", "")), String(e.get("error", "")) + " " + String(e.get("explanation", "")), String(e.get("type", "error")) == "warning" ? "warning" : "error"));
 	}
 
+	Node *root = nullptr;
+	bool owns_root = false;
 #ifdef TOOLS_ENABLED
-	Node *root = EditorInterface::get_singleton() ? EditorInterface::get_singleton()->get_edited_scene_root() : nullptr;
+	root = EditorInterface::get_singleton() ? EditorInterface::get_singleton()->get_edited_scene_root() : nullptr;
+#endif
+	if (!root && ResourceLoader::exists("res://scenes/main.tscn")) {
+		Ref<PackedScene> packed = ResourceLoader::load("res://scenes/main.tscn");
+		if (packed.is_valid()) {
+			root = packed->instantiate();
+			owns_root = root != nullptr;
+		}
+	}
 	if (!root) {
+		// Still run static AAAA quality gate when no live scene tree is available.
+		Dictionary gate = AIGameAAAAPack::run_static_quality_gate();
 		out["ok"] = true;
-		out["clean"] = runtime_errors.is_empty();
+		out["clean"] = runtime_errors.is_empty() && (bool)gate.get("clean", false);
 		out["issues"] = issues;
 		out["fixes_applied"] = fixes;
-		out["note"] = "no_edited_scene";
+		out["quality_gate"] = gate;
+		out["note"] = "no_scene_tree_used_quality_gate";
 		return out;
 	}
 
@@ -276,21 +292,34 @@ Dictionary AIGameAutocorrector::analyze_and_fix(const Ref<AIGameArchitectTools> 
 	_collect_issues(root, issues, fixes, p_apply_fixes);
 
 	Dictionary hud_validation;
-	if (p_tools.is_valid()) {
-		hud_validation = p_tools->validate_hud();
-		Array violations = hud_validation.get("violations", Array());
-		for (int i = 0; i < violations.size(); i++) {
-			issues.push_back(violations[i]);
+	TypedArray<Node> controls = root->find_children("*", "Control", true, false);
+	if (!controls.is_empty()) {
+		Control *c = Object::cast_to<Control>(controls[0]);
+		if (c) {
+			hud_validation = AIGameHUDBuilder::validate_control_layout(c, true);
+			Array violations = hud_validation.get("violations", Array());
+			for (int i = 0; i < violations.size(); i++) {
+				issues.push_back(violations[i]);
+			}
 		}
 	}
 
 	Dictionary preview;
-	if (p_capture_preview && p_tools.is_valid()) {
+#ifdef TOOLS_ENABLED
+	if (p_capture_preview && p_tools.is_valid() && EditorInterface::get_singleton()) {
 		preview = p_tools->capture_viewport_preview();
 	}
-
-	if (p_apply_fixes && EditorInterface::get_singleton()) {
+	if (p_apply_fixes && EditorInterface::get_singleton() && !owns_root) {
 		EditorInterface::get_singleton()->mark_scene_as_unsaved();
+	}
+#endif
+	if (p_apply_fixes && owns_root) {
+		Ref<PackedScene> save_packed;
+		save_packed.instantiate();
+		if (save_packed->pack(root) == OK) {
+			ResourceSaver::save(save_packed, "res://scenes/main.tscn");
+			fixes.push_back(_fix("saved_main_scene", "res://scenes/main.tscn", "Persisted autocorrect fixes to main.tscn."));
+		}
 	}
 
 	int error_count = 0;
@@ -301,6 +330,7 @@ Dictionary AIGameAutocorrector::analyze_and_fix(const Ref<AIGameArchitectTools> 
 		}
 	}
 
+	Dictionary gate = AIGameAAAAPack::run_static_quality_gate();
 	out["ok"] = true;
 	out["clean"] = error_count == 0 && Array(hud_validation.get("violations", Array())).is_empty();
 	out["issue_count"] = issues.size();
@@ -310,14 +340,14 @@ Dictionary AIGameAutocorrector::analyze_and_fix(const Ref<AIGameArchitectTools> 
 	out["runtime_errors"] = errors;
 	out["hud_validation"] = hud_validation;
 	out["preview"] = preview;
-	out["scene_tree"] = p_tools.is_valid() ? p_tools->inspect_scene_tree() : Dictionary();
-#else
-	out["ok"] = false;
-	out["clean"] = false;
-	out["error"] = "editor_only";
-	out["issues"] = issues;
-	out["fixes_applied"] = fixes;
+	out["quality_gate"] = gate;
+	out["scene_source"] = owns_root ? "loaded_main_tscn" : "edited_scene";
+#ifdef TOOLS_ENABLED
+	out["scene_tree"] = (!owns_root && p_tools.is_valid()) ? p_tools->inspect_scene_tree() : Dictionary();
 #endif
+	if (owns_root) {
+		memdelete(root);
+	}
 	return out;
 }
 

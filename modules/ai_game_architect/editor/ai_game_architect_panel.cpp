@@ -457,7 +457,7 @@ AIGameArchitectPanel::AIGameArchitectPanel() {
 	Dictionary welcome;
 	welcome["role"] = "assistant";
 	welcome["kind"] = "status";
-	welcome["text"] = "Phone-first native Godot agent. Tap “Scaffold phone game” for a playable starter, or describe a game after saving your Gemini key. Target: complete native games on Android — not web canvases.";
+	welcome["text"] = "Phone-first native Godot agent with LIVE engine API access (ClassDB + docs). Scaffold a playable game, or describe one after saving your Gemini key — the agent must look up engine classes instead of inventing them.";
 	_append_chat_bubble(welcome);
 
 	_set_touch_min_sizes();
