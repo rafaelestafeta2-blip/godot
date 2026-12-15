@@ -47,8 +47,15 @@ void AIGameGeminiClient::_notification(int p_what) {
 			if (!http) {
 				http = memnew(HTTPRequest);
 				add_child(http);
+				// Threads are fine on desktop; on Android editor keep the main-loop poll path
+				// to avoid rare JNI/thread teardown races while docking the editor.
+#ifdef ANDROID_ENABLED
+				http->set_use_threads(false);
+				http->set_timeout(MAX(http_timeout_sec, 180));
+#else
 				http->set_use_threads(true);
 				http->set_timeout(http_timeout_sec);
+#endif
 				http->connect("request_completed", callable_mp(this, &AIGameGeminiClient::_on_request_completed));
 			}
 		} break;

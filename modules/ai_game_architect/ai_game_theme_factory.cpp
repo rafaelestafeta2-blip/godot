@@ -34,7 +34,9 @@
 #include "core/io/file_access.h"
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
+#include "scene/gui/margin_container.h"
 #include "scene/resources/style_box_flat.h"
+#include "servers/display/display_server.h"
 
 namespace {
 Ref<StyleBoxFlat> _make_glass_panel(const Color &p_bg, float p_radius, float p_border_alpha = 0.18f) {
@@ -68,6 +70,47 @@ Ref<StyleBoxFlat> _make_button_style(const Color &p_bg, float p_radius, bool p_p
 }
 } // namespace
 
+bool AIGameThemeFactory::is_touch_primary_platform() {
+#ifdef ANDROID_ENABLED
+	return true;
+#else
+	// Editor on tablets / phones may still be touch-primary.
+	if (DisplayServer::get_singleton() && DisplayServer::get_singleton()->is_touchscreen_available()) {
+		return true;
+	}
+	return false;
+#endif
+}
+
+int AIGameThemeFactory::compute_safe_margin(int p_base_margin) {
+	int margin = MAX(p_base_margin, 16);
+	if (!DisplayServer::get_singleton()) {
+		return is_touch_primary_platform() ? MAX(margin, 28) : margin;
+	}
+	const Rect2i usable = DisplayServer::get_singleton()->screen_get_usable_rect();
+	const Rect2i safe = DisplayServer::get_singleton()->get_display_safe_area();
+	// Approximate inset from screen edges into the safe rectangle.
+	const int inset_l = MAX(0, safe.position.x - usable.position.x);
+	const int inset_t = MAX(0, safe.position.y - usable.position.y);
+	const int inset_r = MAX(0, (usable.position.x + usable.size.x) - (safe.position.x + safe.size.x));
+	const int inset_b = MAX(0, (usable.position.y + usable.size.y) - (safe.position.y + safe.size.y));
+	const int inset = MAX(MAX(inset_l, inset_r), MAX(inset_t, inset_b));
+	margin = MAX(margin, inset > 0 ? inset : margin);
+	if (is_touch_primary_platform()) {
+		margin = MAX(margin, 28);
+	}
+	return margin;
+}
+
+void AIGameThemeFactory::apply_safe_margins_to_container(MarginContainer *p_container, int p_base_margin) {
+	ERR_FAIL_NULL(p_container);
+	const int margin = compute_safe_margin(p_base_margin);
+	p_container->add_theme_constant_override("margin_left", margin);
+	p_container->add_theme_constant_override("margin_top", margin);
+	p_container->add_theme_constant_override("margin_right", margin);
+	p_container->add_theme_constant_override("margin_bottom", margin);
+}
+
 Dictionary AIGameThemeFactory::get_design_tokens() {
 	Dictionary tokens;
 	tokens["bg_deep"] = Color(0.05f, 0.07f, 0.10f, 1.0f);
@@ -83,8 +126,9 @@ Dictionary AIGameThemeFactory::get_design_tokens() {
 	tokens["radius_sm"] = 10;
 	tokens["radius_md"] = 16;
 	tokens["radius_lg"] = 22;
-	tokens["safe_margin"] = 24;
-	tokens["touch_min_height"] = 48;
+	tokens["safe_margin"] = compute_safe_margin(24);
+	tokens["touch_min_height"] = is_touch_primary_platform() ? 52 : 48;
+	tokens["touch_primary"] = is_touch_primary_platform();
 	return tokens;
 }
 
@@ -183,17 +227,18 @@ Ref<Theme> AIGameThemeFactory::create_base_game_theme() {
 
 	theme->set_constant("separation", "HBoxContainer", 12);
 	theme->set_constant("separation", "VBoxContainer", 12);
-	theme->set_constant("margin_left", "MarginContainer", (int)t["safe_margin"]);
-	theme->set_constant("margin_top", "MarginContainer", (int)t["safe_margin"]);
-	theme->set_constant("margin_right", "MarginContainer", (int)t["safe_margin"]);
-	theme->set_constant("margin_bottom", "MarginContainer", (int)t["safe_margin"]);
+	const int safe_margin = (int)t["safe_margin"];
+	theme->set_constant("margin_left", "MarginContainer", safe_margin);
+	theme->set_constant("margin_top", "MarginContainer", safe_margin);
+	theme->set_constant("margin_right", "MarginContainer", safe_margin);
+	theme->set_constant("margin_bottom", "MarginContainer", safe_margin);
 
 	// Expose tokens as custom theme constants/colors for tooling.
 	theme->set_color("accent", "AIGameDesign", accent);
 	theme->set_color("text_primary", "AIGameDesign", text_primary);
 	theme->set_color("text_muted", "AIGameDesign", text_muted);
 	theme->set_constant("touch_min_height", "AIGameDesign", touch_min);
-	theme->set_constant("safe_margin", "AIGameDesign", (int)t["safe_margin"]);
+	theme->set_constant("safe_margin", "AIGameDesign", safe_margin);
 
 	return theme;
 }
@@ -227,4 +272,7 @@ void AIGameThemeFactory::_bind_methods() {
 	ClassDB::bind_static_method("AIGameThemeFactory", D_METHOD("ensure_design_system_on_disk", "project_dir"), &AIGameThemeFactory::ensure_design_system_on_disk, DEFVAL(String()));
 	ClassDB::bind_static_method("AIGameThemeFactory", D_METHOD("get_design_tokens"), &AIGameThemeFactory::get_design_tokens);
 	ClassDB::bind_static_method("AIGameThemeFactory", D_METHOD("get_hud_ui_rules_text"), &AIGameThemeFactory::get_hud_ui_rules_text);
+	ClassDB::bind_static_method("AIGameThemeFactory", D_METHOD("compute_safe_margin", "base_margin"), &AIGameThemeFactory::compute_safe_margin, DEFVAL(24));
+	ClassDB::bind_static_method("AIGameThemeFactory", D_METHOD("apply_safe_margins_to_container", "container", "base_margin"), &AIGameThemeFactory::apply_safe_margins_to_container, DEFVAL(24));
+	ClassDB::bind_static_method("AIGameThemeFactory", D_METHOD("is_touch_primary_platform"), &AIGameThemeFactory::is_touch_primary_platform);
 }

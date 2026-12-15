@@ -49,4 +49,8 @@ public:
 	static Error ensure_design_system_on_disk(const String &p_project_dir = String());
 	static Dictionary get_design_tokens();
 	static String get_hud_ui_rules_text();
+	// Mobile-aware insets: max(base_margin, display safe-area padding).
+	static int compute_safe_margin(int p_base_margin = 24);
+	static void apply_safe_margins_to_container(class MarginContainer *p_container, int p_base_margin = 24);
+	static bool is_touch_primary_platform();
 };

@@ -914,6 +914,7 @@ Dictionary AIGameArchitectTools::capture_viewport_preview(const String &p_save_p
 	if (!vp) {
 		out["ok"] = false;
 		out["error"] = "viewport_unavailable";
+		out["hint"] = "On Android editor, open a 2D/3D scene tab before capturing previews.";
 		return out;
 	}
 	Ref<ViewportTexture> tex = vp->get_texture();

@@ -156,15 +156,11 @@ void AIGameAutocorrector::_ensure_hud_safe_area(Node *p_root, Array &r_issues, A
 			if (Object::cast_to<MarginContainer>(layer->get_child(c))) {
 				has_safe = true;
 				MarginContainer *safe = Object::cast_to<MarginContainer>(layer->get_child(c));
-				Dictionary tokens = AIGameThemeFactory::get_design_tokens();
-				const int margin = tokens.get("safe_margin", 24);
+				const int margin = AIGameThemeFactory::compute_safe_margin(24);
 				if (safe->get_theme_constant("margin_left") < margin / 2) {
 					r_issues.push_back(_issue("safe_area_margins", String(safe->get_path()), "Safe-area margins look too small for mobile.", "warning"));
 					if (p_apply_fixes) {
-						safe->add_theme_constant_override("margin_left", margin);
-						safe->add_theme_constant_override("margin_top", margin);
-						safe->add_theme_constant_override("margin_right", margin);
-						safe->add_theme_constant_override("margin_bottom", margin);
+						AIGameThemeFactory::apply_safe_margins_to_container(safe, 24);
 						r_fixes_applied.push_back(_fix("safe_area_margins", String(safe->get_path()), "Applied mobile safe-area margins."));
 					}
 				}
@@ -178,12 +174,7 @@ void AIGameAutocorrector::_ensure_hud_safe_area(Node *p_root, Array &r_issues, A
 				MarginContainer *safe = memnew(MarginContainer);
 				safe->set_name("SafeArea");
 				safe->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
-				Dictionary tokens = AIGameThemeFactory::get_design_tokens();
-				const int margin = tokens.get("safe_margin", 24);
-				safe->add_theme_constant_override("margin_left", margin);
-				safe->add_theme_constant_override("margin_top", margin);
-				safe->add_theme_constant_override("margin_right", margin);
-				safe->add_theme_constant_override("margin_bottom", margin);
+				AIGameThemeFactory::apply_safe_margins_to_container(safe, 24);
 				AIGameHUDBuilder::apply_base_theme_to_control(safe);
 
 				Vector<Node *> kids;

@@ -30,9 +30,10 @@
 
 #include "ai_game_architect_panel.h"
 
+#include "../ai_game_theme_factory.h"
+
 #include "core/object/callable_mp.h"
 #include "editor/settings/editor_settings.h"
-#include "servers/text/text_server.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/label.h"
@@ -43,6 +44,7 @@
 #include "scene/gui/separator.h"
 #include "scene/gui/text_edit.h"
 #include "scene/scene_string_names.h"
+#include "servers/text/text_server.h"
 
 namespace {
 constexpr const char *SETTING_API_KEY = "ai_game_architect/gemini_api_key";
@@ -81,30 +83,36 @@ void AIGameArchitectPanel::_apply_settings_to_orchestrator() {
 }
 
 void AIGameArchitectPanel::_set_touch_min_sizes() {
-	const float h = 48.0f;
+	const bool touch = AIGameThemeFactory::is_touch_primary_platform();
+	const float action_h = touch ? 52.0f : 48.0f;
+	const float secondary_h = touch ? 48.0f : 44.0f;
+	const float field_h = touch ? 44.0f : 40.0f;
 	if (btn_send) {
-		btn_send->set_custom_minimum_size(Size2(0, h));
+		btn_send->set_custom_minimum_size(Size2(0, action_h));
 	}
 	if (btn_stop) {
-		btn_stop->set_custom_minimum_size(Size2(0, h));
+		btn_stop->set_custom_minimum_size(Size2(0, action_h));
 	}
 	if (btn_clear) {
-		btn_clear->set_custom_minimum_size(Size2(0, 44));
+		btn_clear->set_custom_minimum_size(Size2(0, secondary_h));
 	}
 	if (btn_ensure_theme) {
-		btn_ensure_theme->set_custom_minimum_size(Size2(0, 44));
+		btn_ensure_theme->set_custom_minimum_size(Size2(0, secondary_h));
 	}
 	if (btn_save_settings) {
-		btn_save_settings->set_custom_minimum_size(Size2(0, 44));
+		btn_save_settings->set_custom_minimum_size(Size2(0, secondary_h));
 	}
 	if (api_key_edit) {
-		api_key_edit->set_custom_minimum_size(Size2(0, 40));
+		api_key_edit->set_custom_minimum_size(Size2(0, field_h));
 	}
 	if (model_edit) {
-		model_edit->set_custom_minimum_size(Size2(0, 40));
+		model_edit->set_custom_minimum_size(Size2(0, field_h));
 	}
 	if (input_edit) {
-		input_edit->set_custom_minimum_size(Size2(0, 96));
+		input_edit->set_custom_minimum_size(Size2(0, touch ? 112.0f : 96.0f));
+	}
+	if (chat_view) {
+		chat_view->set_custom_minimum_size(Size2(0, touch ? 180.0f : 220.0f));
 	}
 }
 
@@ -321,9 +329,16 @@ AIGameArchitectPanel::AIGameArchitectPanel() {
 	gemini->connect(SNAME("loop_failed"), callable_mp(this, &AIGameArchitectPanel::_on_loop_failed));
 	gemini->connect(SNAME("loop_cancelled"), callable_mp(this, &AIGameArchitectPanel::_on_loop_cancelled));
 
+	// Scrollable body keeps the dock usable on short Android/tablet viewports.
+	ScrollContainer *scroller = memnew(ScrollContainer);
+	scroller->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+	scroller->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
+	add_child(scroller);
+
 	VBoxContainer *root = memnew(VBoxContainer);
-	root->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
-	add_child(root);
+	root->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	root->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	scroller->add_child(root);
 
 	Label *heading = memnew(Label);
 	heading->set_text(TTR("AI Game Architect"));
@@ -418,7 +433,7 @@ AIGameArchitectPanel::AIGameArchitectPanel() {
 	Dictionary welcome;
 	welcome["role"] = "assistant";
 	welcome["kind"] = "status";
-	welcome["text"] = "Phase 2 ready. Save your Gemini API key, then describe a game. The agent will plan phases and call tools automatically.";
+	welcome["text"] = "Ready on desktop and Android editor. Save your Gemini API key, then describe a game. The agent plans phases, reuses assets, applies HUD templates, and autocorrects before finishing.";
 	_append_chat_bubble(welcome);
 
 	_set_touch_min_sizes();

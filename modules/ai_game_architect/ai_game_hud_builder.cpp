@@ -124,12 +124,7 @@ CanvasLayer *AIGameHUDBuilder::build_premium_hud_root(Node *p_parent, const Stri
 	MarginContainer *safe = memnew(MarginContainer);
 	safe->set_name("SafeArea");
 	safe->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
-	Dictionary tokens = AIGameThemeFactory::get_design_tokens();
-	const int margin = tokens.get("safe_margin", 24);
-	safe->add_theme_constant_override("margin_left", margin);
-	safe->add_theme_constant_override("margin_top", margin);
-	safe->add_theme_constant_override("margin_right", margin);
-	safe->add_theme_constant_override("margin_bottom", margin);
+	AIGameThemeFactory::apply_safe_margins_to_container(safe, 24);
 	layer->add_child(safe);
 	safe->set_owner(layer->get_owner());
 	apply_base_theme_to_control(safe);
