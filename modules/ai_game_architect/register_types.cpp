@@ -46,6 +46,7 @@
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
+#include "ai_game_mcp_server.h"
 #include "editor/ai_game_architect_plugin.h"
 #include "editor/plugins/editor_plugin.h"
 #endif
@@ -67,6 +68,7 @@ void initialize_ai_game_architect_module(ModuleInitializationLevel p_level) {
 	}
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDREGISTER_CLASS(AIGameMCPServer);
 		EditorPlugins::add_by_type<AIGameArchitectPlugin>();
 	}
 #endif

@@ -11,6 +11,9 @@ Modular editor module that adds an autonomous game-creation agent surface to God
 5. **AAAA mobile path** — rich `scaffold_mobile_game` + quality gate + Android export presets  
 6. **Full engine lookup** — live ClassDB + EditorHelp via `search_engine_api` / `describe_engine_class` / `get_engine_systems_map` / `get_engine_api_stats` / `find_api_for_intent`  
 7. **AAAA 3D world** — `scaffold_3d_world`, `apply_user_assets`, `improve_world_lighting`, `scaffold_character_system` (noise terrain, lights, player, asset intent)
+8. **Cursor MCP bridge** — editor localhost HTTP MCP + `scripts/mcp_godot_bridge.py` so Cursor can drive the same tools on the live project ([docs/MCP_CURSOR.md](docs/MCP_CURSOR.md))
+
+The in-dock agent talks to **Gemini**. Separately, **Cursor** can connect via **MCP** to the same tool surface when the editor MCP server is running.
 
 The agent is **not** weight-trained on every engine `.cpp` file. It knows the engine end-to-end by querying the **live ClassDB** of this build (the complete public API) before writing code — same idea as AI Studio calling tools instead of guessing.
 

@@ -37,6 +37,7 @@
 #include "editor/settings/editor_settings.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
+#include "scene/gui/check_button.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/panel_container.h"
@@ -51,12 +52,18 @@ namespace {
 constexpr const char *SETTING_API_KEY = "ai_game_architect/gemini_api_key";
 constexpr const char *SETTING_MODEL = "ai_game_architect/gemini_model";
 constexpr const char *SETTING_MAX_TURNS = "ai_game_architect/max_tool_turns";
+constexpr const char *SETTING_MCP_ENABLED = "ai_game_architect/mcp_enabled";
+constexpr const char *SETTING_MCP_PORT = "ai_game_architect/mcp_port";
+constexpr const char *SETTING_MCP_TOKEN = "ai_game_architect/mcp_token";
 } // namespace
 
 void AIGameArchitectPanel::_load_settings() {
 	EDITOR_DEF(SETTING_API_KEY, "");
 	EDITOR_DEF(SETTING_MODEL, "gemini-2.0-flash");
 	EDITOR_DEF(SETTING_MAX_TURNS, 24);
+	EDITOR_DEF(SETTING_MCP_ENABLED, false);
+	EDITOR_DEF(SETTING_MCP_PORT, AIGameMCPServer::DEFAULT_PORT);
+	EDITOR_DEF(SETTING_MCP_TOKEN, "");
 
 	if (api_key_edit) {
 		api_key_edit->set_text(EDITOR_GET(SETTING_API_KEY));
@@ -64,14 +71,34 @@ void AIGameArchitectPanel::_load_settings() {
 	if (model_edit) {
 		model_edit->set_text(EDITOR_GET(SETTING_MODEL));
 	}
+	if (mcp_enable_check) {
+		mcp_enable_check->set_pressed((bool)EDITOR_GET(SETTING_MCP_ENABLED));
+	}
+	if (mcp_port_edit) {
+		mcp_port_edit->set_text(String::num_int64((int)EDITOR_GET(SETTING_MCP_PORT)));
+	}
+	if (mcp_token_edit) {
+		mcp_token_edit->set_text(EDITOR_GET(SETTING_MCP_TOKEN));
+	}
 	_apply_settings_to_orchestrator();
+	_apply_mcp_from_settings(true);
 }
 
 void AIGameArchitectPanel::_save_settings() {
 	EditorSettings::get_singleton()->set(SETTING_API_KEY, api_key_edit->get_text().strip_edges());
 	EditorSettings::get_singleton()->set(SETTING_MODEL, model_edit->get_text().strip_edges());
+	if (mcp_enable_check) {
+		EditorSettings::get_singleton()->set(SETTING_MCP_ENABLED, mcp_enable_check->is_pressed());
+	}
+	if (mcp_port_edit) {
+		EditorSettings::get_singleton()->set(SETTING_MCP_PORT, mcp_port_edit->get_text().strip_edges().to_int());
+	}
+	if (mcp_token_edit) {
+		EditorSettings::get_singleton()->set(SETTING_MCP_TOKEN, mcp_token_edit->get_text().strip_edges());
+	}
 	EditorSettings::get_singleton()->save();
 	_apply_settings_to_orchestrator();
+	_apply_mcp_from_settings(true);
 }
 
 void AIGameArchitectPanel::_apply_settings_to_orchestrator() {
@@ -108,6 +135,9 @@ void AIGameArchitectPanel::_set_touch_min_sizes() {
 	}
 	if (btn_scaffold_3d) {
 		btn_scaffold_3d->set_custom_minimum_size(Size2(0, action_h));
+	}
+	if (btn_mcp_toggle) {
+		btn_mcp_toggle->set_custom_minimum_size(Size2(0, secondary_h));
 	}
 	if (btn_attach_hud) {
 		btn_attach_hud->set_custom_minimum_size(Size2(0, secondary_h));
@@ -410,6 +440,95 @@ void AIGameArchitectPanel::_on_scaffold_3d_pressed() {
 	_append_chat_bubble(m);
 }
 
+void AIGameArchitectPanel::_refresh_mcp_status() {
+	if (!mcp_status_label) {
+		return;
+	}
+	if (!mcp_server || !mcp_server->is_listening()) {
+		mcp_status_label->set_text(TTR("MCP: off — enable to let Cursor drive this Godot."));
+		if (btn_mcp_toggle) {
+			btn_mcp_toggle->set_text(TTR("Start MCP"));
+		}
+		return;
+	}
+	mcp_status_label->set_text(vformat(TTR("MCP: ON 127.0.0.1:%d — Cursor bridge ready"), mcp_server->get_port()));
+	if (btn_mcp_toggle) {
+		btn_mcp_toggle->set_text(TTR("Stop MCP"));
+	}
+	if (mcp_token_edit && mcp_token_edit->get_text().strip_edges().is_empty()) {
+		mcp_token_edit->set_text(mcp_server->get_auth_token());
+	}
+}
+
+void AIGameArchitectPanel::_apply_mcp_from_settings(bool p_start_if_enabled) {
+	if (!mcp_server) {
+		return;
+	}
+	mcp_server->set_tools(tools);
+	const bool want = mcp_enable_check ? mcp_enable_check->is_pressed() : (bool)EDITOR_GET(SETTING_MCP_ENABLED);
+	if (!want) {
+		mcp_server->stop();
+		_refresh_mcp_status();
+		return;
+	}
+	if (!p_start_if_enabled && !mcp_server->is_listening()) {
+		_refresh_mcp_status();
+		return;
+	}
+	int port = mcp_port_edit ? mcp_port_edit->get_text().strip_edges().to_int() : (int)EDITOR_GET(SETTING_MCP_PORT);
+	if (port < 1024) {
+		port = AIGameMCPServer::DEFAULT_PORT;
+	}
+	String token = mcp_token_edit ? mcp_token_edit->get_text().strip_edges() : String(EDITOR_GET(SETTING_MCP_TOKEN));
+	Error err = mcp_server->start(port, token);
+	if (err != OK) {
+		Dictionary m;
+		m["role"] = "assistant";
+		m["kind"] = "error";
+		m["text"] = vformat("MCP listen failed on port %d (err %d). Is another process using it?", port, err);
+		_append_chat_bubble(m);
+	} else if (mcp_token_edit) {
+		mcp_token_edit->set_text(mcp_server->get_auth_token());
+		EditorSettings::get_singleton()->set(SETTING_MCP_TOKEN, mcp_server->get_auth_token());
+	}
+	_refresh_mcp_status();
+}
+
+void AIGameArchitectPanel::_on_mcp_toggle_pressed() {
+	if (!mcp_server) {
+		return;
+	}
+	if (mcp_server->is_listening()) {
+		if (mcp_enable_check) {
+			mcp_enable_check->set_pressed(false);
+		}
+		mcp_server->stop();
+		_save_settings();
+		_refresh_mcp_status();
+		Dictionary m;
+		m["role"] = "assistant";
+		m["kind"] = "status";
+		m["text"] = "MCP stopped.";
+		_append_chat_bubble(m);
+		return;
+	}
+	if (mcp_enable_check) {
+		mcp_enable_check->set_pressed(true);
+	}
+	_save_settings();
+	Dictionary m;
+	m["role"] = "assistant";
+	m["kind"] = mcp_server->is_listening() ? "status" : "error";
+	if (mcp_server->is_listening()) {
+		m["text"] = vformat(
+				"MCP listening on 127.0.0.1:%d. Point Cursor mcp.json at scripts/mcp_godot_bridge.py with AGA_MCP_TOKEN=%s — see docs/MCP_CURSOR.md",
+				mcp_server->get_port(), mcp_server->get_auth_token());
+	} else {
+		m["text"] = "MCP failed to start.";
+	}
+	_append_chat_bubble(m);
+}
+
 void AIGameArchitectPanel::_on_chat_message(const Dictionary &p_msg) {
 	_append_chat_bubble(p_msg);
 }
@@ -487,6 +606,10 @@ AIGameArchitectPanel::AIGameArchitectPanel() {
 	add_child(gemini);
 	gemini->set_orchestrator(orchestrator);
 
+	mcp_server = memnew(AIGameMCPServer);
+	add_child(mcp_server);
+	mcp_server->set_tools(tools);
+
 	orchestrator->connect(SNAME("chat_message"), callable_mp(this, &AIGameArchitectPanel::_on_chat_message));
 	orchestrator->connect(SNAME("agent_state_changed"), callable_mp(this, &AIGameArchitectPanel::_on_agent_state_changed));
 	orchestrator->connect(SNAME("phase_changed"), callable_mp(this, &AIGameArchitectPanel::_on_phase_changed));
@@ -539,6 +662,42 @@ AIGameArchitectPanel::AIGameArchitectPanel() {
 	btn_ensure_theme->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	btn_ensure_theme->connect(SceneStringName(pressed), callable_mp(this, &AIGameArchitectPanel::_on_ensure_theme_pressed));
 	settings_row->add_child(btn_ensure_theme);
+
+	Label *mcp_lbl = memnew(Label);
+	mcp_lbl->set_text(TTR("Cursor MCP (live Godot tools)"));
+	mcp_lbl->set_theme_type_variation("HeaderSmall");
+	root->add_child(mcp_lbl);
+
+	mcp_enable_check = memnew(CheckButton);
+	mcp_enable_check->set_text(TTR("Enable MCP for Cursor"));
+	root->add_child(mcp_enable_check);
+
+	HBoxContainer *mcp_row = memnew(HBoxContainer);
+	root->add_child(mcp_row);
+	Label *port_lbl = memnew(Label);
+	port_lbl->set_text(TTR("Port"));
+	mcp_row->add_child(port_lbl);
+	mcp_port_edit = memnew(LineEdit);
+	mcp_port_edit->set_text(String::num_int64(AIGameMCPServer::DEFAULT_PORT));
+	mcp_port_edit->set_custom_minimum_size(Size2(72, 0));
+	mcp_row->add_child(mcp_port_edit);
+	btn_mcp_toggle = memnew(Button);
+	btn_mcp_toggle->set_text(TTR("Start MCP"));
+	btn_mcp_toggle->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	btn_mcp_toggle->connect(SceneStringName(pressed), callable_mp(this, &AIGameArchitectPanel::_on_mcp_toggle_pressed));
+	mcp_row->add_child(btn_mcp_toggle);
+
+	Label *token_lbl = memnew(Label);
+	token_lbl->set_text(TTR("MCP token (for Cursor AGA_MCP_TOKEN)"));
+	root->add_child(token_lbl);
+	mcp_token_edit = memnew(LineEdit);
+	mcp_token_edit->set_placeholder("auto");
+	root->add_child(mcp_token_edit);
+
+	mcp_status_label = memnew(Label);
+	mcp_status_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	mcp_status_label->set_text(TTR("MCP: off"));
+	root->add_child(mcp_status_label);
 
 	btn_scaffold_action = memnew(Button);
 	btn_scaffold_action->set_text(TTR("Scaffold phone game"));
