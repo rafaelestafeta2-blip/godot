@@ -117,6 +117,7 @@ public:
 	Dictionary start_run(const String &p_game_brief);
 	Dictionary step_once();
 	Dictionary start_chat(const String &p_user_message);
+	Dictionary start_chat_with_hud_reference(const String &p_user_message, const String &p_image_path = String());
 	Dictionary build_http_request() const;
 	Dictionary handle_gemini_response(const String &p_json_body);
 	void mark_http_error(const String &p_error);

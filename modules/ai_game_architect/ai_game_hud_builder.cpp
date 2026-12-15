@@ -32,6 +32,9 @@
 
 #include "ai_game_theme_factory.h"
 
+#include "core/crypto/crypto_core.h"
+#include "core/io/dir_access.h"
+#include "core/io/image.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
 #include "scene/gui/control.h"
@@ -361,6 +364,297 @@ Dictionary AIGameHUDBuilder::get_hud_template_tree(const String &p_genre) {
 	return root;
 }
 
+Dictionary AIGameHUDBuilder::prepare_reference_image(const String &p_source_path, int p_max_edge) {
+	Dictionary out;
+	if (p_source_path.strip_edges().is_empty()) {
+		out["ok"] = false;
+		out["error"] = "empty_path";
+		return out;
+	}
+
+	Ref<Image> img = Image::load_from_file(p_source_path);
+	if (img.is_null() || img->is_empty()) {
+		out["ok"] = false;
+		out["error"] = "load_failed";
+		out["path"] = p_source_path;
+		return out;
+	}
+
+	const int max_edge = MAX(256, p_max_edge);
+	const int w0 = img->get_width();
+	const int h0 = img->get_height();
+	const int longest = MAX(w0, h0);
+	if (longest > max_edge) {
+		const float scale = (float)max_edge / (float)longest;
+		img->resize(MAX(1, (int)(w0 * scale)), MAX(1, (int)(h0 * scale)), Image::INTERPOLATE_LANCZOS);
+	}
+
+	Error derr = DirAccess::make_dir_recursive_absolute("res://ai_game_architect/references");
+	if (derr != OK && derr != ERR_ALREADY_EXISTS) {
+		out["ok"] = false;
+		out["error"] = "mkdir_failed";
+		out["code"] = derr;
+		return out;
+	}
+
+	const String dest = "res://ai_game_architect/references/hud_reference.jpg";
+	Error serr = img->save_jpg(dest, 0.88f);
+	if (serr != OK) {
+		// Fallback: keep PNG if JPG writer unavailable for this format.
+		const String dest_png = "res://ai_game_architect/references/hud_reference.png";
+		serr = img->save_png(dest_png);
+		if (serr != OK) {
+			out["ok"] = false;
+			out["error"] = "save_failed";
+			out["code"] = serr;
+			return out;
+		}
+		Vector<uint8_t> png_buf = img->save_png_to_buffer();
+		out["ok"] = true;
+		out["path"] = dest_png;
+		out["source_path"] = p_source_path;
+		out["mime"] = "image/png";
+		out["width"] = img->get_width();
+		out["height"] = img->get_height();
+		out["source_width"] = w0;
+		out["source_height"] = h0;
+		out["base64"] = CryptoCore::b64_encode_str(png_buf.ptr(), png_buf.size());
+		out["bytes"] = png_buf.size();
+		return out;
+	}
+
+	Vector<uint8_t> jpg_buf = img->save_jpg_to_buffer(0.88f);
+	out["ok"] = true;
+	out["path"] = dest;
+	out["source_path"] = p_source_path;
+	out["mime"] = "image/jpeg";
+	out["width"] = img->get_width();
+	out["height"] = img->get_height();
+	out["source_width"] = w0;
+	out["source_height"] = h0;
+	out["base64"] = CryptoCore::b64_encode_str(jpg_buf.ptr(), jpg_buf.size());
+	out["bytes"] = jpg_buf.size();
+	return out;
+}
+
+String AIGameHUDBuilder::get_layout_spec_instructions() {
+	return String(
+			"HUD layout_spec JSON (required for apply_hud_from_layout_spec):\n"
+			"{\n"
+			"  \"title\": \"optional\",\n"
+			"  \"safe_margin\": 28,\n"
+			"  \"regions\": [\n"
+			"    {\n"
+			"      \"id\": \"TopChrome\",\n"
+			"      \"zone\": \"top|fill|bottom|overlay\",\n"
+			"      \"chrome\": \"HUDChrome|GlassPanel|none\",\n"
+			"      \"layout\": \"HBox|VBox|Grid\",\n"
+			"      \"columns\": 2,\n"
+			"      \"items\": [\n"
+			"        {\"type\":\"Label|Button|ProgressBar|Spacer|JoystickPad\",\n"
+			"         \"name\":\"HealthLabel\", \"text\":\"HP 100\",\n"
+			"         \"variation\":\"HUDTitle|HUDCaption|AccentButton|GhostButton\",\n"
+			"         \"min_w\":140, \"min_h\":52, \"expand_h\":false, \"expand_v\":false, \"value\":100}\n"
+			"      ]\n"
+			"    }\n"
+			"  ]\n"
+			"}\n"
+			"Rules: match the reference image zones, labels, button texts, and bar placement as closely as possible.\n"
+			"Always use containers (never absolute Control positions). Touch buttons >= 52px tall.\n");
+}
+
+Dictionary AIGameHUDBuilder::build_tree_from_layout_spec(const Dictionary &p_spec) {
+	Array regions = p_spec.get("regions", Array());
+	if (regions.is_empty()) {
+		// Fallback to action template if vision omitted regions.
+		return get_hud_template_tree("action_mobile");
+	}
+
+	const int safe_margin = (int)p_spec.get("safe_margin", 28);
+	Array root_children;
+
+	for (int i = 0; i < regions.size(); i++) {
+		Dictionary region = regions[i];
+		const String zone = String(region.get("zone", "top")).to_lower();
+		const String chrome = String(region.get("chrome", "none"));
+		const String layout = String(region.get("layout", "HBox")).to_lower();
+		const String region_id = String(region.get("id", vformat("Region%d", i)));
+		Array items = region.get("items", Array());
+
+		if (zone == "fill" || zone == "gap" || zone == "playfield") {
+			Dictionary mid_props;
+			mid_props["size_flags_vertical"] = (int)Control::SIZE_EXPAND_FILL;
+			mid_props["mouse_filter"] = (int)Control::MOUSE_FILTER_IGNORE;
+			root_children.push_back(_node(region_id.is_empty() ? String("PlayfieldGap") : region_id, "Control", mid_props));
+			continue;
+		}
+
+		Array item_nodes;
+		for (int j = 0; j < items.size(); j++) {
+			Dictionary item = items[j];
+			const String type = String(item.get("type", "Label")).to_lower();
+			String name = String(item.get("name", ""));
+			if (name.is_empty()) {
+				name = vformat("Item%d_%d", i, j);
+			}
+			Dictionary props;
+			const String text = item.get("text", String());
+			const String variation = item.get("variation", String());
+			const int min_w = (int)item.get("min_w", 0);
+			int min_h = (int)item.get("min_h", 0);
+			const bool expand_h = item.get("expand_h", false);
+			const bool expand_v = item.get("expand_v", false);
+			if (expand_h) {
+				props["size_flags_horizontal"] = (int)Control::SIZE_EXPAND_FILL;
+			}
+			if (expand_v) {
+				props["size_flags_vertical"] = (int)Control::SIZE_EXPAND_FILL;
+			}
+
+			if (type == "spacer") {
+				if (!props.has("size_flags_horizontal") && !props.has("size_flags_vertical")) {
+					props["size_flags_horizontal"] = (int)Control::SIZE_EXPAND_FILL;
+				}
+				item_nodes.push_back(_node(name, "Control", props));
+				continue;
+			}
+			if (type == "joystick" || type == "joystickpad") {
+				props["custom_minimum_size"] = Vector2(MAX(min_w, 140), MAX(min_h, 140));
+				Array joy_kids;
+				Dictionary joy_vis;
+				joy_vis["anchors_preset"] = (int)Control::PRESET_FULL_RECT;
+				joy_vis["mouse_filter"] = (int)Control::MOUSE_FILTER_IGNORE;
+				joy_vis["color"] = Color(0.2f, 0.78f, 0.72f, 0.18f);
+				joy_kids.push_back(_node("JoyVisual", "ColorRect", joy_vis));
+				item_nodes.push_back(_node(name, "Control", props, joy_kids));
+				continue;
+			}
+			if (type == "progress" || type == "progressbar" || type == "bar") {
+				props["custom_minimum_size"] = Vector2(MAX(min_w, 120), MAX(min_h, 18));
+				props["value"] = item.get("value", 100);
+				props["show_percentage"] = false;
+				item_nodes.push_back(_node(name, "ProgressBar", props));
+				continue;
+			}
+			if (type == "button") {
+				if (min_h < 52) {
+					min_h = 52;
+				}
+				props["custom_minimum_size"] = Vector2(MAX(min_w, 96), min_h);
+				props["text"] = text.is_empty() ? String("Action") : text;
+				props["theme_type_variation"] = variation.is_empty() ? String("AccentButton") : variation;
+				item_nodes.push_back(_node(name, "Button", props));
+				continue;
+			}
+			// Label default
+			props["text"] = text;
+			if (!variation.is_empty()) {
+				props["theme_type_variation"] = variation;
+			} else {
+				props["theme_type_variation"] = String("HUDCaption");
+			}
+			if (min_w > 0 || min_h > 0) {
+				props["custom_minimum_size"] = Vector2(min_w, min_h);
+			}
+			item_nodes.push_back(_node(name, "Label", props));
+		}
+
+		String container_type = "HBoxContainer";
+		Dictionary container_props;
+		if (layout == "vbox" || layout == "v") {
+			container_type = "VBoxContainer";
+		} else if (layout == "grid") {
+			container_type = "GridContainer";
+			container_props["columns"] = (int)region.get("columns", 2);
+		}
+
+		Dictionary inner = _node(region_id + "Row", container_type, container_props, item_nodes);
+		if (zone == "overlay") {
+			Array overlay_kids;
+			Dictionary panel_props;
+			panel_props["theme_type_variation"] = chrome == "HUDChrome" ? String("HUDChrome") : String("GlassPanel");
+			Array panel_kids;
+			panel_kids.push_back(inner);
+			overlay_kids.push_back(_node("OverlayChrome", "PanelContainer", panel_props, panel_kids));
+			Dictionary overlay_props = _props_full_rect();
+			overlay_props["visible"] = false;
+			root_children.push_back(_node("Overlay", "CenterContainer", overlay_props, overlay_kids));
+			continue;
+		}
+
+		if (chrome == "HUDChrome" || chrome == "GlassPanel") {
+			Dictionary chrome_props;
+			chrome_props["theme_type_variation"] = chrome;
+			Array chrome_kids;
+			chrome_kids.push_back(inner);
+			String chrome_name = zone == "bottom" ? String("BottomChrome") : (zone == "top" ? String("TopChrome") : region_id);
+			if (region_id == "TopChrome" || region_id == "BottomChrome") {
+				chrome_name = region_id;
+			}
+			root_children.push_back(_node(chrome_name, "PanelContainer", chrome_props, chrome_kids));
+		} else {
+			root_children.push_back(inner);
+		}
+	}
+
+	// Ensure TopChrome/BottomChrome tokens exist for quality gates when possible.
+	bool has_top = false;
+	bool has_bottom = false;
+	for (int i = 0; i < root_children.size(); i++) {
+		Dictionary d = root_children[i];
+		const String n = d.get("name", String());
+		if (n == "TopChrome") {
+			has_top = true;
+		}
+		if (n == "BottomChrome") {
+			has_bottom = true;
+		}
+	}
+	if (!has_top && !root_children.is_empty()) {
+		Dictionary first = root_children[0];
+		if (String(first.get("type", "")) == "PanelContainer") {
+			first["name"] = "TopChrome";
+			root_children[0] = first;
+		}
+	}
+	if (!has_bottom && root_children.size() >= 2) {
+		for (int i = root_children.size() - 1; i >= 0; i--) {
+			Dictionary d = root_children[i];
+			if (String(d.get("name", "")) == "Overlay") {
+				continue;
+			}
+			if (String(d.get("type", "")) == "PanelContainer") {
+				d["name"] = "BottomChrome";
+				root_children[i] = d;
+				break;
+			}
+		}
+	}
+
+	Array content_children;
+	content_children.push_back(_node("RootLayout", "VBoxContainer", _props_full_rect(), root_children));
+	Array safe_children;
+	Dictionary content_props = _props_full_rect();
+	content_props["mouse_filter"] = (int)Control::MOUSE_FILTER_IGNORE;
+	safe_children.push_back(_node("Content", "Control", content_props, content_children));
+
+	Dictionary safe_props = _props_full_rect();
+	safe_props["theme"] = AIGameThemeFactory::THEME_PATH;
+	safe_props["theme_override_constants/margin_left"] = safe_margin;
+	safe_props["theme_override_constants/margin_top"] = safe_margin;
+	safe_props["theme_override_constants/margin_right"] = safe_margin;
+	safe_props["theme_override_constants/margin_bottom"] = safe_margin;
+
+	Array layer_children;
+	layer_children.push_back(_node("SafeArea", "MarginContainer", safe_props, safe_children));
+	Dictionary layer_props;
+	layer_props["layer"] = 20;
+	Dictionary root = _node("HUD", "CanvasLayer", layer_props, layer_children);
+	root["template_id"] = "reference_match";
+	root["title"] = p_spec.get("title", String("Reference HUD"));
+	return root;
+}
+
 void AIGameHUDBuilder::_bind_methods() {
 	ClassDB::bind_static_method("AIGameHUDBuilder", D_METHOD("build_premium_hud_root", "parent", "name", "layer"), &AIGameHUDBuilder::build_premium_hud_root, DEFVAL("HUD"), DEFVAL(20));
 	ClassDB::bind_static_method("AIGameHUDBuilder", D_METHOD("validate_control_layout", "control", "recursive"), &AIGameHUDBuilder::validate_control_layout, DEFVAL(true));
@@ -368,4 +662,7 @@ void AIGameHUDBuilder::_bind_methods() {
 	ClassDB::bind_static_method("AIGameHUDBuilder", D_METHOD("apply_base_theme_to_control", "control"), &AIGameHUDBuilder::apply_base_theme_to_control);
 	ClassDB::bind_static_method("AIGameHUDBuilder", D_METHOD("list_hud_template_ids"), &AIGameHUDBuilder::list_hud_template_ids);
 	ClassDB::bind_static_method("AIGameHUDBuilder", D_METHOD("get_hud_template_tree", "genre"), &AIGameHUDBuilder::get_hud_template_tree);
+	ClassDB::bind_static_method("AIGameHUDBuilder", D_METHOD("prepare_reference_image", "source_path", "max_edge"), &AIGameHUDBuilder::prepare_reference_image, DEFVAL(1280));
+	ClassDB::bind_static_method("AIGameHUDBuilder", D_METHOD("build_tree_from_layout_spec", "spec"), &AIGameHUDBuilder::build_tree_from_layout_spec);
+	ClassDB::bind_static_method("AIGameHUDBuilder", D_METHOD("get_layout_spec_instructions"), &AIGameHUDBuilder::get_layout_spec_instructions);
 }

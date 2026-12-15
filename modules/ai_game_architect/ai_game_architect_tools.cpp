@@ -471,6 +471,62 @@ Dictionary AIGameArchitectTools::get_tool_schemas() const {
 		params["required"] = req;
 		add("suggest_nodes_for_gameplay", "Suggest concrete engine node classes for a gameplay need, then describe_engine_class them.", params);
 	}
+	{
+		Dictionary props;
+		Dictionary image_path;
+		image_path["type"] = "string";
+		image_path["description"] = "Filesystem or res:// path to a HUD screenshot / mockup image.";
+		props["image_path"] = image_path;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		Array req;
+		req.push_back("image_path");
+		params["required"] = req;
+		add("ingest_hud_reference", "Load a HUD reference image into the session (resized + copied under res://ai_game_architect/references/).", params);
+	}
+	{
+		Dictionary props;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("get_hud_reference", "Return metadata for the attached HUD reference image (path, size). The image itself is already sent to Gemini when attached.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("clear_hud_reference", "Clear the session HUD reference image.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary layout_spec;
+		layout_spec["type"] = "object";
+		layout_spec["description"] = "Measured HUD layout_spec matching get_hud_layout_spec_help (regions/items).";
+		props["layout_spec"] = layout_spec;
+		Dictionary scene_path;
+		scene_path["type"] = "string";
+		props["scene_path"] = scene_path;
+		Dictionary save;
+		save["type"] = "boolean";
+		save["default"] = true;
+		props["save"] = save;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		Array req;
+		req.push_back("layout_spec");
+		params["required"] = req;
+		add("apply_hud_from_layout_spec", "Build a studio HUD scene from a vision-measured layout_spec (exact labels/buttons/zones from the reference image).", params);
+	}
+	{
+		Dictionary props;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("get_hud_layout_spec_help", "Return the JSON schema/instructions for layout_spec used by apply_hud_from_layout_spec.", params);
+	}
 
 	return schemas;
 }
@@ -547,6 +603,21 @@ Dictionary AIGameArchitectTools::call_tool(const String &p_name, const Dictionar
 	}
 	if (p_name == "suggest_nodes_for_gameplay") {
 		return suggest_nodes_for_gameplay(p_args.get("need", String()), p_args.get("limit", 20));
+	}
+	if (p_name == "ingest_hud_reference") {
+		return ingest_hud_reference(p_args.get("image_path", String()));
+	}
+	if (p_name == "get_hud_reference") {
+		return get_hud_reference();
+	}
+	if (p_name == "clear_hud_reference") {
+		return clear_hud_reference();
+	}
+	if (p_name == "apply_hud_from_layout_spec") {
+		return apply_hud_from_layout_spec(p_args.get("layout_spec", Dictionary()), p_args.get("scene_path", String()), p_args.get("save", true));
+	}
+	if (p_name == "get_hud_layout_spec_help") {
+		return get_hud_layout_spec_help();
 	}
 
 	Dictionary err;
@@ -1476,6 +1547,75 @@ Dictionary AIGameArchitectTools::suggest_nodes_for_gameplay(const String &p_need
 	return AIGameEngineKnowledge::suggest_nodes_for_gameplay(p_need, p_limit);
 }
 
+bool AIGameArchitectTools::has_hud_reference() const {
+	return (bool)hud_reference.get("ok", false) && !String(hud_reference.get("base64", String())).is_empty();
+}
+
+Dictionary AIGameArchitectTools::ingest_hud_reference(const String &p_image_path) {
+	Dictionary prepared = AIGameHUDBuilder::prepare_reference_image(p_image_path, 1280);
+	if ((bool)prepared.get("ok", false)) {
+		hud_reference = prepared;
+#ifdef TOOLS_ENABLED
+		if (EditorInterface::get_singleton()) {
+			EditorInterface::get_singleton()->get_resource_filesystem()->update_file(String(prepared.get("path", String())));
+		}
+#endif
+	}
+	Dictionary out = prepared;
+	// Never echo megabytes of base64 into chat/tool transcripts.
+	out.erase("base64");
+	out["attached"] = (bool)prepared.get("ok", false);
+	return out;
+}
+
+Dictionary AIGameArchitectTools::get_hud_reference() const {
+	Dictionary out = hud_reference;
+	out.erase("base64");
+	if (!(bool)out.get("ok", false)) {
+		out["ok"] = false;
+		out["error"] = "no_reference";
+	}
+	out["has_inline_payload"] = has_hud_reference();
+	return out;
+}
+
+Dictionary AIGameArchitectTools::get_hud_reference_for_gemini() const {
+	return hud_reference;
+}
+
+Dictionary AIGameArchitectTools::clear_hud_reference() {
+	hud_reference = Dictionary();
+	Dictionary out;
+	out["ok"] = true;
+	out["cleared"] = true;
+	return out;
+}
+
+Dictionary AIGameArchitectTools::get_hud_layout_spec_help() const {
+	Dictionary out;
+	out["ok"] = true;
+	out["instructions"] = AIGameHUDBuilder::get_layout_spec_instructions();
+	out["reference"] = get_hud_reference();
+	return out;
+}
+
+Dictionary AIGameArchitectTools::apply_hud_from_layout_spec(const Dictionary &p_layout_spec, const String &p_scene_path, bool p_save) {
+	ensure_design_system();
+	Dictionary tree = AIGameHUDBuilder::build_tree_from_layout_spec(p_layout_spec);
+	String path = p_scene_path;
+	if (path.is_empty()) {
+		path = "res://scenes/hud_from_reference.tscn";
+	}
+	Dictionary created = create_or_update_scene(path, tree, p_save);
+	created["layout_title"] = p_layout_spec.get("title", String());
+	created["from_reference"] = get_hud_reference();
+	Dictionary auto_fix = run_autocorrect_cycle(1);
+	created["autocorrect"] = auto_fix;
+	created["next_step"] = "Open the HUD scene, then capture_viewport_preview and visually compare to the reference image; refine layout_spec if needed.";
+	created["studio_rules"] = AIGameAAAAPack::studio_hud_rules_text();
+	return created;
+}
+
 void AIGameArchitectTools::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_tool_schemas"), &AIGameArchitectTools::get_tool_schemas);
 	ClassDB::bind_method(D_METHOD("call_tool", "name", "args"), &AIGameArchitectTools::call_tool);
@@ -1503,4 +1643,11 @@ void AIGameArchitectTools::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("describe_engine_class", "class_name", "include_methods", "include_properties", "include_signals", "max_items"), &AIGameArchitectTools::describe_engine_class, DEFVAL(true), DEFVAL(true), DEFVAL(true), DEFVAL(80));
 	ClassDB::bind_method(D_METHOD("list_classes_inheriting", "base_class", "limit"), &AIGameArchitectTools::list_classes_inheriting, DEFVAL(80));
 	ClassDB::bind_method(D_METHOD("suggest_nodes_for_gameplay", "need", "limit"), &AIGameArchitectTools::suggest_nodes_for_gameplay, DEFVAL(20));
+	ClassDB::bind_method(D_METHOD("ingest_hud_reference", "image_path"), &AIGameArchitectTools::ingest_hud_reference);
+	ClassDB::bind_method(D_METHOD("get_hud_reference"), &AIGameArchitectTools::get_hud_reference);
+	ClassDB::bind_method(D_METHOD("get_hud_reference_for_gemini"), &AIGameArchitectTools::get_hud_reference_for_gemini);
+	ClassDB::bind_method(D_METHOD("clear_hud_reference"), &AIGameArchitectTools::clear_hud_reference);
+	ClassDB::bind_method(D_METHOD("apply_hud_from_layout_spec", "layout_spec", "scene_path", "save"), &AIGameArchitectTools::apply_hud_from_layout_spec, DEFVAL(String()), DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("get_hud_layout_spec_help"), &AIGameArchitectTools::get_hud_layout_spec_help);
+	ClassDB::bind_method(D_METHOD("has_hud_reference"), &AIGameArchitectTools::has_hud_reference);
 }

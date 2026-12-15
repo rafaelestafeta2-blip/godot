@@ -33,6 +33,7 @@
 #include "../ai_game_theme_factory.h"
 
 #include "core/object/callable_mp.h"
+#include "editor/gui/editor_file_dialog.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
@@ -104,6 +105,12 @@ void AIGameArchitectPanel::_set_touch_min_sizes() {
 	}
 	if (btn_scaffold_action) {
 		btn_scaffold_action->set_custom_minimum_size(Size2(0, action_h));
+	}
+	if (btn_attach_hud) {
+		btn_attach_hud->set_custom_minimum_size(Size2(0, secondary_h));
+	}
+	if (btn_clear_hud_ref) {
+		btn_clear_hud_ref->set_custom_minimum_size(Size2(0, secondary_h));
 	}
 	if (api_key_edit) {
 		api_key_edit->set_custom_minimum_size(Size2(0, field_h));
@@ -193,24 +200,89 @@ void AIGameArchitectPanel::_set_busy_ui(bool p_busy) {
 	}
 }
 
+void AIGameArchitectPanel::_refresh_hud_ref_label() {
+	if (!hud_ref_label) {
+		return;
+	}
+	if (tools.is_valid() && tools->has_hud_reference()) {
+		Dictionary ref = tools->get_hud_reference();
+		hud_ref_label->set_text(vformat(TTR("HUD ref: %s (%dx%d)"), String(ref.get("path", "")).get_file(), (int)ref.get("width", 0), (int)ref.get("height", 0)));
+	} else if (!pending_hud_ref_path.is_empty()) {
+		hud_ref_label->set_text(vformat(TTR("HUD ref ready: %s"), pending_hud_ref_path.get_file()));
+	} else {
+		hud_ref_label->set_text(TTR("HUD ref: none — attach a screenshot to clone layout"));
+	}
+}
+
 void AIGameArchitectPanel::_on_send_pressed() {
 	_save_settings();
 	ERR_FAIL_NULL(gemini);
-	const String msg = input_edit->get_text().strip_edges();
+	String msg = input_edit->get_text().strip_edges();
+	const bool has_pending_ref = !pending_hud_ref_path.is_empty() || (tools.is_valid() && tools->has_hud_reference());
 	if (msg.is_empty()) {
-		return;
+		if (has_pending_ref) {
+			msg = "Recreate this HUD exactly from the attached reference image — same buttons, labels, bars, and zones, studio polish.";
+		} else {
+			return;
+		}
 	}
 	input_edit->set_text("");
 	_set_busy_ui(true);
-	Error err = gemini->start_user_message(msg);
+	Error err = OK;
+	if (!pending_hud_ref_path.is_empty()) {
+		err = gemini->start_user_message_with_hud_reference(msg, pending_hud_ref_path);
+	} else if (tools.is_valid() && tools->has_hud_reference()) {
+		err = gemini->start_user_message_with_hud_reference(msg, String());
+	} else {
+		err = gemini->start_user_message(msg);
+	}
 	if (err != OK) {
 		_set_busy_ui(false);
 		Dictionary m;
 		m["role"] = "assistant";
 		m["kind"] = "error";
-		m["text"] = err == ERR_BUSY ? "Agent is already running." : "Could not start Gemini loop (check API key).";
+		m["text"] = err == ERR_BUSY ? "Agent is already running." : "Could not start Gemini loop (check API key / image).";
+		_append_chat_bubble(m);
+	} else {
+		pending_hud_ref_path.clear();
+		_refresh_hud_ref_label();
+	}
+}
+
+void AIGameArchitectPanel::_on_attach_hud_pressed() {
+	ERR_FAIL_NULL(hud_ref_dialog);
+	hud_ref_dialog->popup_file_dialog();
+}
+
+void AIGameArchitectPanel::_on_clear_hud_ref_pressed() {
+	pending_hud_ref_path.clear();
+	if (tools.is_valid()) {
+		tools->clear_hud_reference();
+	}
+	_refresh_hud_ref_label();
+	Dictionary m;
+	m["role"] = "assistant";
+	m["kind"] = "status";
+	m["text"] = "HUD reference cleared.";
+	_append_chat_bubble(m);
+}
+
+void AIGameArchitectPanel::_on_hud_ref_file_selected(const String &p_path) {
+	pending_hud_ref_path = p_path;
+	if (tools.is_valid()) {
+		Dictionary ingested = tools->ingest_hud_reference(p_path);
+		Dictionary m;
+		m["role"] = "assistant";
+		m["kind"] = (bool)ingested.get("ok", false) ? "status" : "error";
+		if ((bool)ingested.get("ok", false)) {
+			m["text"] = vformat("HUD reference attached (%dx%d). Describe what to match, then Send — Gemini will see the image.", (int)ingested.get("width", 0), (int)ingested.get("height", 0));
+		} else {
+			m["text"] = String("Failed to load HUD reference: ") + String(ingested.get("error", "unknown"));
+			pending_hud_ref_path.clear();
+		}
 		_append_chat_bubble(m);
 	}
+	_refresh_hud_ref_label();
 }
 
 void AIGameArchitectPanel::_on_stop_pressed() {
@@ -397,6 +469,34 @@ AIGameArchitectPanel::AIGameArchitectPanel() {
 	btn_scaffold_action->connect(SceneStringName(pressed), callable_mp(this, &AIGameArchitectPanel::_on_scaffold_action_pressed));
 	root->add_child(btn_scaffold_action);
 
+	HBoxContainer *hud_ref_row = memnew(HBoxContainer);
+	root->add_child(hud_ref_row);
+	btn_attach_hud = memnew(Button);
+	btn_attach_hud->set_text(TTR("Attach HUD image"));
+	btn_attach_hud->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	btn_attach_hud->connect(SceneStringName(pressed), callable_mp(this, &AIGameArchitectPanel::_on_attach_hud_pressed));
+	hud_ref_row->add_child(btn_attach_hud);
+	btn_clear_hud_ref = memnew(Button);
+	btn_clear_hud_ref->set_text(TTR("Clear ref"));
+	btn_clear_hud_ref->connect(SceneStringName(pressed), callable_mp(this, &AIGameArchitectPanel::_on_clear_hud_ref_pressed));
+	hud_ref_row->add_child(btn_clear_hud_ref);
+
+	hud_ref_label = memnew(Label);
+	hud_ref_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	root->add_child(hud_ref_label);
+	_refresh_hud_ref_label();
+
+	hud_ref_dialog = memnew(EditorFileDialog);
+	hud_ref_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILE);
+	hud_ref_dialog->set_access(EditorFileDialog::ACCESS_FILESYSTEM);
+	hud_ref_dialog->clear_filters();
+	hud_ref_dialog->add_filter("*.png", "PNG");
+	hud_ref_dialog->add_filter("*.jpg", "JPEG");
+	hud_ref_dialog->add_filter("*.jpeg", "JPEG");
+	hud_ref_dialog->add_filter("*.webp", "WebP");
+	hud_ref_dialog->connect("file_selected", callable_mp(this, &AIGameArchitectPanel::_on_hud_ref_file_selected));
+	add_child(hud_ref_dialog);
+
 	root->add_child(memnew(HSeparator));
 
 	state_label = memnew(Label);
@@ -430,7 +530,7 @@ AIGameArchitectPanel::AIGameArchitectPanel() {
 	root->add_child(chat_view);
 
 	input_edit = memnew(TextEdit);
-	input_edit->set_placeholder(TTR("Describe the game to create…"));
+	input_edit->set_placeholder(TTR("Describe the game — or attach a HUD image and ask to match it…"));
 	root->add_child(input_edit);
 
 	HBoxContainer *actions = memnew(HBoxContainer);
@@ -457,7 +557,7 @@ AIGameArchitectPanel::AIGameArchitectPanel() {
 	Dictionary welcome;
 	welcome["role"] = "assistant";
 	welcome["kind"] = "status";
-	welcome["text"] = "Phone-first native Godot agent with LIVE engine API access (ClassDB + docs). Scaffold a playable game, or describe one after saving your Gemini key — the agent must look up engine classes instead of inventing them.";
+	welcome["text"] = "Phone-first native Godot agent. Attach a HUD screenshot (Attach HUD image) + Send to recreate layout/labels/buttons via Gemini vision. Also has live ClassDB lookup + AAAA scaffolds.";
 	_append_chat_bubble(welcome);
 
 	_set_touch_min_sizes();

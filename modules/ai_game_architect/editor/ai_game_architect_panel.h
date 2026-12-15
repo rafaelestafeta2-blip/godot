@@ -37,6 +37,7 @@
 #include "editor/docks/editor_dock.h"
 
 class Button;
+class EditorFileDialog;
 class Label;
 class LineEdit;
 class RichTextLabel;
@@ -56,6 +57,7 @@ class AIGameArchitectPanel : public EditorDock {
 	LineEdit *model_edit = nullptr;
 	Label *state_label = nullptr;
 	Label *phase_label = nullptr;
+	Label *hud_ref_label = nullptr;
 	RichTextLabel *chat_view = nullptr;
 	TextEdit *input_edit = nullptr;
 	Button *btn_send = nullptr;
@@ -64,7 +66,12 @@ class AIGameArchitectPanel : public EditorDock {
 	Button *btn_ensure_theme = nullptr;
 	Button *btn_save_settings = nullptr;
 	Button *btn_scaffold_action = nullptr;
+	Button *btn_attach_hud = nullptr;
+	Button *btn_clear_hud_ref = nullptr;
+	EditorFileDialog *hud_ref_dialog = nullptr;
 	VBoxContainer *checklist_box = nullptr;
+
+	String pending_hud_ref_path;
 
 	void _load_settings();
 	void _save_settings();
@@ -73,6 +80,7 @@ class AIGameArchitectPanel : public EditorDock {
 	void _append_chat_bubble(const Dictionary &p_msg);
 	void _refresh_checklist(const Array &p_checklist);
 	void _set_busy_ui(bool p_busy);
+	void _refresh_hud_ref_label();
 
 	void _on_send_pressed();
 	void _on_stop_pressed();
@@ -80,6 +88,9 @@ class AIGameArchitectPanel : public EditorDock {
 	void _on_ensure_theme_pressed();
 	void _on_save_settings_pressed();
 	void _on_scaffold_action_pressed();
+	void _on_attach_hud_pressed();
+	void _on_clear_hud_ref_pressed();
+	void _on_hud_ref_file_selected(const String &p_path);
 
 	void _on_chat_message(const Dictionary &p_msg);
 	void _on_agent_state_changed(const String &p_state, const String &p_label, const String &p_detail);

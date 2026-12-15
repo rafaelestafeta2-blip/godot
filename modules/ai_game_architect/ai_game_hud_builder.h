@@ -60,4 +60,9 @@ public:
 	static Dictionary get_hud_template_tree(const String &p_genre);
 	static Genre genre_from_string(const String &p_genre);
 	static String genre_to_string(Genre p_genre);
+
+	// Vision → HUD: prepare a reference screenshot for Gemini multimodal + rebuild from a measured layout spec.
+	static Dictionary prepare_reference_image(const String &p_source_path, int p_max_edge = 1280);
+	static Dictionary build_tree_from_layout_spec(const Dictionary &p_spec);
+	static String get_layout_spec_instructions();
 };

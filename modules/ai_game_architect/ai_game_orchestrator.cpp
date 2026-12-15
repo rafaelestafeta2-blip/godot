@@ -174,7 +174,7 @@ void AIGameOrchestrator::_advance_phase_from_tool(const String &p_tool_name) {
 		phase = Phase::MECHANICS;
 		_set_agent_state(AgentState::WRITING_SCRIPT, p_tool_name);
 		mark_done("mechanics");
-	} else if (p_tool_name == "validate_hud" || p_tool_name == "apply_hud_template" || p_tool_name == "list_hud_templates") {
+	} else if (p_tool_name == "validate_hud" || p_tool_name == "apply_hud_template" || p_tool_name == "list_hud_templates" || p_tool_name == "ingest_hud_reference" || p_tool_name == "get_hud_reference" || p_tool_name == "apply_hud_from_layout_spec" || p_tool_name == "get_hud_layout_spec_help" || p_tool_name == "clear_hud_reference") {
 		phase = Phase::HUD_PREMIUM;
 		_set_agent_state(AgentState::BUILDING_HUD, p_tool_name);
 		mark_done("hud_premium");
@@ -264,6 +264,12 @@ String AIGameOrchestrator::_build_system_instruction() const {
 			"- HUDs: TopChrome+BottomChrome HUDChrome panels, AccentButton/GhostButton, GlassPanel overlays, Tween fade-in, no absolute Control positions.\n"
 			"- Prefer scaffold_mobile_game for starters; refine with describe_engine_class-backed edits.\n"
 			"- Game APK export is Godot built-in (Project > Export > Android). Do not reinvent exporters.\n"
+			"HUD REFERENCE MATCHING (when a screenshot/mockup image is attached in the user message):\n"
+			"- Study the image carefully: every visible button label, bar, chip, and zone (top/mid/bottom).\n"
+			"- Call get_hud_layout_spec_help, then apply_hud_from_layout_spec with a layout_spec that mirrors the reference (same texts, order, zones).\n"
+			"- Do NOT invent different button names than the image. Prefer HUDChrome/GlassPanel studio chrome while matching structure.\n"
+			"- Then capture_viewport_preview, compare mentally to the reference, and refine the layout_spec once if needed.\n"
+			"- Godot Controls cannot be a photographic clone of bitmap art; match layout, hierarchy, labels, and polish.\n"
 			"Primary workflow for new games:\n"
 			"1) get_engine_systems_map + suggest_nodes_for_gameplay for the brief; refresh_asset_library / inspect_project_files\n"
 			"2) scaffold_mobile_game(genre, game_title) for a complete playable starter when it fits\n"
@@ -283,6 +289,7 @@ bool AIGameOrchestrator::_is_mutating_tool(const String &p_name) const {
 			p_name == "write_gdscript" ||
 			p_name == "attach_script" ||
 			p_name == "apply_hud_template" ||
+			p_name == "apply_hud_from_layout_spec" ||
 			p_name == "scaffold_mobile_game";
 }
 
@@ -350,6 +357,25 @@ Dictionary AIGameOrchestrator::start_run(const String &p_game_brief) {
 	return start_chat(p_game_brief);
 }
 
+Dictionary AIGameOrchestrator::start_chat_with_hud_reference(const String &p_user_message, const String &p_image_path) {
+	if (tools.is_null()) {
+		tools.instantiate();
+	}
+	if (!p_image_path.strip_edges().is_empty()) {
+		Dictionary ingested = tools->ingest_hud_reference(p_image_path);
+		if (!(bool)ingested.get("ok", false)) {
+			Dictionary out;
+			out["ok"] = false;
+			out["error"] = ingested.get("error", "ingest_hud_reference_failed");
+			out["ingest"] = ingested;
+			last_error = String(out["error"]);
+			_set_agent_state(AgentState::ERROR, last_error);
+			return out;
+		}
+	}
+	return start_chat(p_user_message);
+}
+
 Dictionary AIGameOrchestrator::start_chat(const String &p_user_message) {
 	Dictionary out;
 	if (api_key.is_empty()) {
@@ -389,34 +415,62 @@ Dictionary AIGameOrchestrator::start_chat(const String &p_user_message) {
 	boot_entry["asset_library"] = assets;
 	run_log.push_back(boot_entry);
 
+	const bool has_ref = tools->has_hud_reference();
+	Dictionary ref_meta = tools->get_hud_reference();
+
 	String plan_text = "Plan:\n";
 	for (int i = 0; i < phase_checklist.size(); i++) {
 		Dictionary d = phase_checklist[i];
 		plan_text += "- " + String(d.get("title", "")) + ": " + String(d.get("goal", "")) + "\n";
 	}
+	if (has_ref) {
+		plan_text += "- HUD reference attached: match zones/labels/buttons via apply_hud_from_layout_spec\n";
+	}
 	_append_chat("assistant", plan_text, "plan");
-	_append_chat("user", brief, "message");
+	_append_chat("user", has_ref ? (brief + "\n[HUD reference image attached]") : brief, "message");
 	emit_signal(SNAME("phase_changed"), phase_to_string(phase), phase_checklist);
 
+	Array user_parts;
+	if (has_ref) {
+		Dictionary full = tools->get_hud_reference_for_gemini();
+		Dictionary inline_data;
+		inline_data["mime_type"] = full.get("mime", String("image/jpeg"));
+		inline_data["data"] = full.get("base64", String());
+		Dictionary image_part;
+		image_part["inline_data"] = inline_data;
+		user_parts.push_back(image_part);
+	}
+
 	Dictionary user_part;
-	user_part["text"] = String(
-								 "User game request (ANDROID PHONE / native Godot):\n") +
-			brief +
-			"\n\nPrefer scaffold_mobile_game for a complete playable starter, then refine. Reuse assets when useful. Always finish with a clean run_autocorrect_cycle.";
+	String prompt = String("User game request (ANDROID PHONE / native Godot):\n") + brief;
+	if (has_ref) {
+		prompt += String(
+				"\n\nA HUD REFERENCE IMAGE is attached above. "
+				"Your job is to recreate that HUD as closely as possible in Godot Controls: "
+				"same button labels, same top/bottom zones, same bars/chips order. "
+				"Call get_hud_layout_spec_help then apply_hud_from_layout_spec, then capture_viewport_preview and refine once if needed. "
+				"Use studio chrome (HUDChrome/GlassPanel/AccentButton) while matching the reference structure.");
+		prompt += vformat("\nReference path=%s size=%dx%d", String(ref_meta.get("path", "")), (int)ref_meta.get("width", 0), (int)ref_meta.get("height", 0));
+	} else {
+		prompt += "\n\nPrefer scaffold_mobile_game for a complete playable starter, then refine. Reuse assets when useful. Always finish with a clean run_autocorrect_cycle.";
+	}
+	user_part["text"] = prompt;
+	user_parts.push_back(user_part);
+
 	Dictionary user_content;
 	user_content["role"] = "user";
-	Array user_parts;
-	user_parts.push_back(user_part);
 	user_content["parts"] = user_parts;
 	gemini_contents.push_back(user_content);
 
-	_set_agent_state(AgentState::WAITING_MODEL, "Sending first Gemini request");
+	_set_agent_state(AgentState::WAITING_MODEL, has_ref ? "Sending Gemini multimodal HUD-reference request" : "Sending first Gemini request");
 
 	out["ok"] = true;
 	out["phase"] = phase_to_string(phase);
 	out["plan"] = phase_checklist;
 	out["design_system"] = boot;
 	out["max_turns"] = max_turns;
+	out["hud_reference_attached"] = has_ref;
+	out["hud_reference"] = ref_meta;
 	return out;
 }
 
@@ -829,6 +883,7 @@ void AIGameOrchestrator::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("build_gemini_tools_payload"), &AIGameOrchestrator::build_gemini_tools_payload);
 	ClassDB::bind_method(D_METHOD("start_run", "game_brief"), &AIGameOrchestrator::start_run);
 	ClassDB::bind_method(D_METHOD("start_chat", "user_message"), &AIGameOrchestrator::start_chat);
+	ClassDB::bind_method(D_METHOD("start_chat_with_hud_reference", "user_message", "image_path"), &AIGameOrchestrator::start_chat_with_hud_reference, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("build_http_request"), &AIGameOrchestrator::build_http_request);
 	ClassDB::bind_method(D_METHOD("handle_gemini_response", "json_body"), &AIGameOrchestrator::handle_gemini_response);
 	ClassDB::bind_method(D_METHOD("mark_http_error", "error"), &AIGameOrchestrator::mark_http_error);

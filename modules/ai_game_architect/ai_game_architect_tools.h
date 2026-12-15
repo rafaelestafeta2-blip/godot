@@ -104,6 +104,17 @@ public:
 	Dictionary list_classes_inheriting(const String &p_base_class, int p_limit = 80);
 	Dictionary suggest_nodes_for_gameplay(const String &p_need, int p_limit = 20);
 
+	Dictionary ingest_hud_reference(const String &p_image_path);
+	Dictionary get_hud_reference() const; // metadata only (no base64) for tool results
+	Dictionary get_hud_reference_for_gemini() const; // includes base64 inline_data payload
+	Dictionary clear_hud_reference();
+	Dictionary apply_hud_from_layout_spec(const Dictionary &p_layout_spec, const String &p_scene_path = String(), bool p_save = true);
+	Dictionary get_hud_layout_spec_help() const;
+	bool has_hud_reference() const;
+
 	AIGameArchitectTools();
 	~AIGameArchitectTools();
+
+private:
+	Dictionary hud_reference; // session-scoped vision reference {ok,path,mime,base64,width,height,...}
 };

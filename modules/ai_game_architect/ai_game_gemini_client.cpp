@@ -105,6 +105,23 @@ Error AIGameGeminiClient::start_user_message(const String &p_message) {
 	return _dispatch_pending_request();
 }
 
+Error AIGameGeminiClient::start_user_message_with_hud_reference(const String &p_message, const String &p_image_path) {
+	ERR_FAIL_COND_V(orchestrator.is_null(), ERR_UNCONFIGURED);
+	if (busy) {
+		return ERR_BUSY;
+	}
+
+	Dictionary started = orchestrator->start_chat_with_hud_reference(p_message, p_image_path);
+	if (!(bool)started.get("ok", false)) {
+		emit_signal(SNAME("loop_failed"), String(started.get("error", "start_chat_with_hud_reference_failed")));
+		return ERR_INVALID_PARAMETER;
+	}
+
+	busy = true;
+	emit_signal(SNAME("loop_started"), started);
+	return _dispatch_pending_request();
+}
+
 void AIGameGeminiClient::cancel() {
 	if (http) {
 		http->cancel_request();
@@ -169,6 +186,7 @@ void AIGameGeminiClient::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_orchestrator"), &AIGameGeminiClient::get_orchestrator);
 	ClassDB::bind_method(D_METHOD("is_busy"), &AIGameGeminiClient::is_busy);
 	ClassDB::bind_method(D_METHOD("start_user_message", "message"), &AIGameGeminiClient::start_user_message);
+	ClassDB::bind_method(D_METHOD("start_user_message_with_hud_reference", "message", "image_path"), &AIGameGeminiClient::start_user_message_with_hud_reference, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("cancel"), &AIGameGeminiClient::cancel);
 
 	ADD_SIGNAL(MethodInfo("loop_started", PropertyInfo(Variant::DICTIONARY, "info")));
