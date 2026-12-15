@@ -1,0 +1,12 @@
+{
+  "scaffold_tool": "scaffold_mobile_game",
+  "genres": [
+    "action_mobile",
+    "rpg_adventure",
+    "racing"
+  ],
+  "fixture_hud_absolute_positions": [],
+  "compile": "objects_ok",
+  "aaaa_claim": "MVP toward AAAA native mobile \u2014 not finished AAAA",
+  "branch": "cursor/ai-game-architect-aaaa-mobile-mvp-0554"
+}
