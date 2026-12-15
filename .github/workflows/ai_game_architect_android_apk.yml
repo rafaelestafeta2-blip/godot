@@ -1,0 +1,104 @@
+name: AI Game Architect — Android Editor APK
+
+# Builds the Godot Android editor APK (arm64) with modules/ai_game_architect enabled,
+# then uploads the APK as a downloadable Actions artifact.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "cursor/ai-game-architect-*"
+      - master
+    paths:
+      - "modules/ai_game_architect/**"
+      - ".github/workflows/ai_game_architect_android_apk.yml"
+      - "platform/android/**"
+      - "SConstruct"
+      - "misc/scripts/install_swappy_android.py"
+
+concurrency:
+  group: aga-android-apk|${{ github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  SCONS_FLAGS: >-
+    arch=arm64
+    production=yes
+    vulkan=yes
+    module_ai_game_architect_enabled=yes
+    accesskit=no
+    module_text_server_fb_enabled=yes
+
+jobs:
+  android-editor-apk:
+    name: Android editor APK (arm64 + AI Game Architect)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "tools platform-tools build-tools;34.0.0 platforms;android-34 cmdline-tools;latest ndk;29.0.14206865"
+          accept-android-sdk-licenses: true
+
+      - name: Export ANDROID_HOME for SCons
+        shell: bash
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          test -n "$ANDROID_HOME"
+          ls -la "$ANDROID_HOME"
+
+      - name: Setup Python and SCons
+        uses: ./.github/actions/godot-deps
+
+      - name: Download Swappy (optional)
+        id: swappy_sdk
+        shell: bash
+        run: |
+          if python ./misc/scripts/install_swappy_android.py; then
+            echo "SWAPPY_ENABLED=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Swappy install failed; building with swappy=no"
+            echo "SWAPPY_ENABLED=no" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compile Android editor (arm64)
+        uses: ./.github/actions/godot-build
+        with:
+          platform: android
+          target: editor
+          scons-flags: ${{ env.SCONS_FLAGS }} swappy=${{ steps.swappy_sdk.outputs.SWAPPY_ENABLED }}
+
+      - name: Generate editor APK via Gradle
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd platform/android/java
+          ./gradlew generateGodotEditor --no-daemon
+          cd ../../..
+          echo "==> APK outputs:"
+          ls -la bin/android_editor_builds/ || true
+          find bin/android_editor_builds -type f \( -name '*.apk' -o -name '*.aab' \) -print || true
+
+      - name: Upload Android editor APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-game-architect-android-editor-arm64
+          path: |
+            bin/android_editor_builds/*.apk
+            bin/android_editor_builds/*.aab
+          if-no-files-found: error
+          retention-days: 14
