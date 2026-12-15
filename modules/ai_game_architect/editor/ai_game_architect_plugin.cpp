@@ -43,6 +43,16 @@ void AIGameArchitectPlugin::_notification(int p_what) {
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
 			remove_dock(panel);
+			// remove_dock() detaches ownership; free the dock explicitly.
+			memdelete(panel);
+			panel = nullptr;
 		} break;
+	}
+}
+
+AIGameArchitectPlugin::~AIGameArchitectPlugin() {
+	if (panel) {
+		memdelete(panel);
+		panel = nullptr;
 	}
 }

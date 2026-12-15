@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIGameAutocorrector" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+	</brief_description>
+	<description>
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="analyze_and_fix" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="tools" type="AIGameArchitectTools" />
+			<param index="1" name="apply_fixes" type="bool" default="true" />
+			<param index="2" name="capture_preview" type="bool" default="true" />
+			<description>
+			</description>
+		</method>
+		<method name="run_cycle" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="tools" type="AIGameArchitectTools" />
+			<param index="1" name="max_passes" type="int" default="2" />
+			<description>
+			</description>
+		</method>
+	</methods>
+</class>

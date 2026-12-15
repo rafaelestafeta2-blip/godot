@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIGameOrchestrator" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+	</brief_description>
+	<description>
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="build_gemini_tools_payload" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="build_http_request" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="get_agent_state_label" qualifiers="const">
+			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="get_chat_history" qualifiers="const">
+			<return type="Array" />
+			<description>
+			</description>
+		</method>
+		<method name="get_last_assistant_text" qualifiers="const">
+			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="get_last_error" qualifiers="const">
+			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="get_phase_checklist" qualifiers="const">
+			<return type="Array" />
+			<description>
+			</description>
+		</method>
+		<method name="get_phase_plan" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="get_status" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="get_status_detail" qualifiers="const">
+			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="get_system_prompt_bundle" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="get_tools" qualifiers="const">
+			<return type="AIGameArchitectTools" />
+			<description>
+			</description>
+		</method>
+		<method name="handle_gemini_response">
+			<return type="Dictionary" />
+			<param index="0" name="json_body" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="mark_http_error">
+			<return type="void" />
+			<param index="0" name="error" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="set_tools">
+			<return type="void" />
+			<param index="0" name="tools" type="AIGameArchitectTools" />
+			<description>
+			</description>
+		</method>
+		<method name="start_chat">
+			<return type="Dictionary" />
+			<param index="0" name="user_message" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="start_chat_from_github_import">
+			<return type="Dictionary" />
+			<param index="0" name="url" type="String" />
+			<param index="1" name="branch" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="start_chat_with_hud_reference">
+			<return type="Dictionary" />
+			<param index="0" name="user_message" type="String" />
+			<param index="1" name="image_path" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="start_run">
+			<return type="Dictionary" />
+			<param index="0" name="game_brief" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="step_once">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="stop_run">
+			<return type="void" />
+			<description>
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="api_key" type="String" setter="set_api_key" getter="get_api_key" default="&quot;&quot;">
+		</member>
+		<member name="max_turns" type="int" setter="set_max_turns" getter="get_max_turns" default="24">
+		</member>
+		<member name="model_name" type="String" setter="set_model_name" getter="get_model_name" default="&quot;gemini-2.0-flash&quot;">
+		</member>
+	</members>
+	<signals>
+		<signal name="agent_state_changed">
+			<param index="0" name="state" type="String" />
+			<param index="1" name="label" type="String" />
+			<param index="2" name="detail" type="String" />
+			<description>
+			</description>
+		</signal>
+		<signal name="chat_message">
+			<param index="0" name="message" type="Dictionary" />
+			<description>
+			</description>
+		</signal>
+		<signal name="phase_changed">
+			<param index="0" name="phase" type="String" />
+			<param index="1" name="checklist" type="Array" />
+			<description>
+			</description>
+		</signal>
+		<signal name="tool_executed">
+			<param index="0" name="name" type="String" />
+			<param index="1" name="result" type="Dictionary" />
+			<description>
+			</description>
+		</signal>
+	</signals>
+</class>

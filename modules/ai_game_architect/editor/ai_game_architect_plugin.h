@@ -46,4 +46,5 @@ public:
 	virtual String get_plugin_name() const override { return "AIGameArchitect"; }
 
 	AIGameArchitectPlugin();
+	~AIGameArchitectPlugin();
 };

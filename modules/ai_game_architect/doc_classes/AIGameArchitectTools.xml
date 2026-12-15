@@ -1,0 +1,320 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIGameArchitectTools" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+	</brief_description>
+	<description>
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="analyze_local_project_dir">
+			<return type="Dictionary" />
+			<param index="0" name="dir" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="apply_hud_from_layout_spec">
+			<return type="Dictionary" />
+			<param index="0" name="layout_spec" type="Dictionary" />
+			<param index="1" name="scene_path" type="String" default="&quot;&quot;" />
+			<param index="2" name="save" type="bool" default="true" />
+			<description>
+			</description>
+		</method>
+		<method name="apply_hud_template">
+			<return type="Dictionary" />
+			<param index="0" name="genre" type="String" />
+			<param index="1" name="scene_path" type="String" default="&quot;&quot;" />
+			<param index="2" name="save" type="bool" default="true" />
+			<description>
+			</description>
+		</method>
+		<method name="apply_user_assets">
+			<return type="Dictionary" />
+			<param index="0" name="intent" type="String" />
+			<param index="1" name="folder_hint" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="attach_script">
+			<return type="Dictionary" />
+			<param index="0" name="node_path" type="String" />
+			<param index="1" name="script_path" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="call_tool">
+			<return type="Dictionary" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="args" type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="capture_viewport_preview">
+			<return type="Dictionary" />
+			<param index="0" name="save_path" type="String" default="&quot;&quot;" />
+			<param index="1" name="is_3d" type="bool" default="false" />
+			<param index="2" name="viewport_index" type="int" default="0" />
+			<description>
+			</description>
+		</method>
+		<method name="clear_hud_reference">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="compare_hud_to_reference">
+			<return type="Dictionary" />
+			<param index="0" name="preview_path" type="String" default="&quot;&quot;" />
+			<param index="1" name="pass_threshold" type="float" default="0.82" />
+			<description>
+			</description>
+		</method>
+		<method name="configure_android_export">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="create_or_update_scene">
+			<return type="Dictionary" />
+			<param index="0" name="scene_path" type="String" />
+			<param index="1" name="nodes_tree" type="Dictionary" />
+			<param index="2" name="save" type="bool" default="true" />
+			<description>
+			</description>
+		</method>
+		<method name="crop_hud_icons_from_reference">
+			<return type="Dictionary" />
+			<param index="0" name="icon_rects" type="Array" />
+			<description>
+			</description>
+		</method>
+		<method name="describe_engine_class">
+			<return type="Dictionary" />
+			<param index="0" name="class_name" type="String" />
+			<param index="1" name="include_methods" type="bool" default="true" />
+			<param index="2" name="include_properties" type="bool" default="true" />
+			<param index="3" name="include_signals" type="bool" default="true" />
+			<param index="4" name="max_items" type="int" default="80" />
+			<description>
+			</description>
+		</method>
+		<method name="ensure_design_system">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="extract_hud_skin_from_reference">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="find_api_for_intent">
+			<return type="Dictionary" />
+			<param index="0" name="intent" type="String" />
+			<param index="1" name="limit" type="int" default="20" />
+			<description>
+			</description>
+		</method>
+		<method name="get_engine_api_stats">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="get_engine_systems_map">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="get_github_rebuild_prompt" qualifiers="const">
+			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="get_hud_clone_status" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="get_hud_layout_spec_help" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="get_hud_reference" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="get_hud_reference_for_gemini" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="get_last_github_import" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="get_last_hud_preview_path" qualifiers="const">
+			<return type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="get_tool_schemas" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="has_hud_reference" qualifiers="const">
+			<return type="bool" />
+			<description>
+			</description>
+		</method>
+		<method name="import_github_project">
+			<return type="Dictionary" />
+			<param index="0" name="url" type="String" />
+			<param index="1" name="branch" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="improve_world_lighting">
+			<return type="Dictionary" />
+			<param index="0" name="mood" type="String" default="&quot;cinematic&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="ingest_hud_reference">
+			<return type="Dictionary" />
+			<param index="0" name="image_path" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="inspect_project_files">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="inspect_scene_tree">
+			<return type="Dictionary" />
+			<param index="0" name="root_path" type="String" default="&quot;&quot;" />
+			<param index="1" name="include_children" type="bool" default="true" />
+			<description>
+			</description>
+		</method>
+		<method name="list_classes_inheriting">
+			<return type="Dictionary" />
+			<param index="0" name="base_class" type="String" />
+			<param index="1" name="limit" type="int" default="80" />
+			<description>
+			</description>
+		</method>
+		<method name="list_game_templates">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="list_hud_templates">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="list_reusable_assets">
+			<return type="Dictionary" />
+			<param index="0" name="kind" type="String" default="&quot;&quot;" />
+			<param index="1" name="limit" type="int" default="50" />
+			<description>
+			</description>
+		</method>
+		<method name="merge_hud_into_play_scene">
+			<return type="Dictionary" />
+			<param index="0" name="hud_tree" type="Dictionary" />
+			<param index="1" name="scene_path" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="prepare_hud_clone_feedback_images" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="read_runtime_errors">
+			<return type="Dictionary" />
+			<param index="0" name="limit" type="int" default="50" />
+			<param index="1" name="clear" type="bool" default="false" />
+			<description>
+			</description>
+		</method>
+		<method name="refresh_asset_library">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="run_autocorrect_cycle">
+			<return type="Dictionary" />
+			<param index="0" name="max_passes" type="int" default="2" />
+			<description>
+			</description>
+		</method>
+		<method name="run_quality_gate">
+			<return type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="scaffold_3d_world">
+			<return type="Dictionary" />
+			<param index="0" name="title" type="String" default="&quot;&quot;" />
+			<param index="1" name="set_main_scene" type="bool" default="true" />
+			<description>
+			</description>
+		</method>
+		<method name="scaffold_character_system">
+			<return type="Dictionary" />
+			<param index="0" name="notes" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="scaffold_mobile_game">
+			<return type="Dictionary" />
+			<param index="0" name="genre" type="String" default="&quot;action_mobile&quot;" />
+			<param index="1" name="game_title" type="String" default="&quot;&quot;" />
+			<param index="2" name="set_main_scene" type="bool" default="true" />
+			<description>
+			</description>
+		</method>
+		<method name="search_engine_api">
+			<return type="Dictionary" />
+			<param index="0" name="query" type="String" />
+			<param index="1" name="limit" type="int" default="25" />
+			<description>
+			</description>
+		</method>
+		<method name="suggest_assets_for_task">
+			<return type="Dictionary" />
+			<param index="0" name="query" type="String" />
+			<param index="1" name="limit" type="int" default="12" />
+			<description>
+			</description>
+		</method>
+		<method name="suggest_nodes_for_gameplay">
+			<return type="Dictionary" />
+			<param index="0" name="need" type="String" />
+			<param index="1" name="limit" type="int" default="20" />
+			<description>
+			</description>
+		</method>
+		<method name="validate_hud">
+			<return type="Dictionary" />
+			<param index="0" name="node_path" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="write_gdscript">
+			<return type="Dictionary" />
+			<param index="0" name="script_path" type="String" />
+			<param index="1" name="code" type="String" />
+			<description>
+			</description>
+		</method>
+	</methods>
+</class>

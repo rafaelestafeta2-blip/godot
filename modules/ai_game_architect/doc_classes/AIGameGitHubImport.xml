@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AIGameGitHubImport" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+	</brief_description>
+	<description>
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="analyze_project_dir" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="dir" type="String" />
+			<description>
+			</description>
+		</method>
+		<method name="build_native_rebuild_prompt" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="import_result" type="Dictionary" />
+			<description>
+			</description>
+		</method>
+		<method name="copy_usable_assets" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="source_dir" type="String" />
+			<param index="1" name="dest_dir" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="fetch_github_repo" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="url" type="String" />
+			<param index="1" name="branch" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="import_github_project" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="url" type="String" />
+			<param index="1" name="branch" type="String" default="&quot;&quot;" />
+			<description>
+			</description>
+		</method>
+		<method name="parse_github_url" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="url" type="String" />
+			<description>
+			</description>
+		</method>
+	</methods>
+</class>
