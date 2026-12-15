@@ -68,6 +68,8 @@ class AIGameArchitectPanel : public EditorDock {
 	Button *btn_scaffold_action = nullptr;
 	Button *btn_attach_hud = nullptr;
 	Button *btn_clear_hud_ref = nullptr;
+	Button *btn_import_github = nullptr;
+	LineEdit *github_url_edit = nullptr;
 	EditorFileDialog *hud_ref_dialog = nullptr;
 	VBoxContainer *checklist_box = nullptr;
 
@@ -91,6 +93,8 @@ class AIGameArchitectPanel : public EditorDock {
 	void _on_attach_hud_pressed();
 	void _on_clear_hud_ref_pressed();
 	void _on_hud_ref_file_selected(const String &p_path);
+	void _on_import_github_pressed();
+	static bool _looks_like_github_url(const String &p_text);
 
 	void _on_chat_message(const Dictionary &p_msg);
 	void _on_agent_state_changed(const String &p_state, const String &p_label, const String &p_detail);

@@ -150,7 +150,7 @@ void AIGameOrchestrator::_advance_phase_from_tool(const String &p_tool_name) {
 		phase = Phase::ARCHITECTURE;
 		_set_agent_state(AgentState::READING_SCENE, p_tool_name);
 		mark_done("architecture");
-	} else if (p_tool_name == "get_engine_systems_map" || p_tool_name == "search_engine_api" || p_tool_name == "describe_engine_class" || p_tool_name == "list_classes_inheriting" || p_tool_name == "suggest_nodes_for_gameplay") {
+	} else if (p_tool_name == "get_engine_systems_map" || p_tool_name == "search_engine_api" || p_tool_name == "describe_engine_class" || p_tool_name == "list_classes_inheriting" || p_tool_name == "suggest_nodes_for_gameplay" || p_tool_name == "import_github_project" || p_tool_name == "get_last_github_import" || p_tool_name == "analyze_local_project_dir") {
 		phase = Phase::ARCHITECTURE;
 		_set_agent_state(AgentState::READING_SCENE, p_tool_name);
 		mark_done("architecture");
@@ -264,6 +264,11 @@ String AIGameOrchestrator::_build_system_instruction() const {
 			"- HUDs: TopChrome+BottomChrome HUDChrome panels, AccentButton/GhostButton, GlassPanel overlays, Tween fade-in, no absolute Control positions.\n"
 			"- Prefer scaffold_mobile_game for starters; refine with describe_engine_class-backed edits.\n"
 			"- Game APK export is Godot built-in (Project > Export > Android). Do not reinvent exporters.\n"
+			"GITHUB / GOOGLE AI STUDIO IMPORT:\n"
+			"- If the user pastes a GitHub URL (AI Studio export or web game), call import_github_project first.\n"
+			"- Web/AI Studio projects must be REBUILT as native Godot (scenes + GDScript). Never wrap HTML in a WebView.\n"
+			"- Reuse imported assets under res://ai_game_architect/imports/. Look up engine APIs before porting mechanics.\n"
+			"- If kind=godot, adapt the existing Godot project instead of starting from scratch.\n"
 			"HUD CLONE (when a screenshot/mockup image is attached):\n"
 			"- Run extract_hud_skin_from_reference FIRST (palette/radii/spacing → reference theme).\n"
 			"- Call get_hud_layout_spec_help and build mode=\"measured\" layout_spec with rect:{x,y,w,h} in 0..1 for EVERY visible control (tight boxes).\n"
@@ -375,6 +380,29 @@ Dictionary AIGameOrchestrator::start_chat_with_hud_reference(const String &p_use
 		}
 	}
 	return start_chat(p_user_message);
+}
+
+Dictionary AIGameOrchestrator::start_chat_from_github_import(const String &p_url, const String &p_branch) {
+	if (tools.is_null()) {
+		tools.instantiate();
+	}
+	Dictionary imported = tools->import_github_project(p_url, p_branch);
+	if (!(bool)imported.get("ok", false)) {
+		Dictionary out;
+		out["ok"] = false;
+		out["error"] = imported.get("error", "import_github_project_failed");
+		out["import"] = imported;
+		last_error = String(out["error"]);
+		_set_agent_state(AgentState::ERROR, last_error);
+		return out;
+	}
+	String prompt = tools->get_github_rebuild_prompt();
+	if (prompt.is_empty()) {
+		prompt = "Rebuild the imported GitHub/AI Studio project as a native Godot mobile game. Call get_last_github_import and proceed.";
+	}
+	Dictionary started = start_chat(prompt);
+	started["github_import"] = imported;
+	return started;
 }
 
 Dictionary AIGameOrchestrator::start_chat(const String &p_user_message) {
@@ -919,6 +947,7 @@ void AIGameOrchestrator::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("start_run", "game_brief"), &AIGameOrchestrator::start_run);
 	ClassDB::bind_method(D_METHOD("start_chat", "user_message"), &AIGameOrchestrator::start_chat);
 	ClassDB::bind_method(D_METHOD("start_chat_with_hud_reference", "user_message", "image_path"), &AIGameOrchestrator::start_chat_with_hud_reference, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("start_chat_from_github_import", "url", "branch"), &AIGameOrchestrator::start_chat_from_github_import, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("build_http_request"), &AIGameOrchestrator::build_http_request);
 	ClassDB::bind_method(D_METHOD("handle_gemini_response", "json_body"), &AIGameOrchestrator::handle_gemini_response);
 	ClassDB::bind_method(D_METHOD("mark_http_error", "error"), &AIGameOrchestrator::mark_http_error);

@@ -36,6 +36,7 @@
 #include "ai_game_engine_knowledge.h"
 #include "ai_game_game_scaffolder.h"
 #include "ai_game_gemini_client.h"
+#include "ai_game_github_import.h"
 #include "ai_game_hud_builder.h"
 #include "ai_game_hud_clone.h"
 #include "ai_game_orchestrator.h"
@@ -53,6 +54,7 @@ void initialize_ai_game_architect_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(AIGameThemeFactory);
 		GDREGISTER_CLASS(AIGameHUDBuilder);
 		GDREGISTER_CLASS(AIGameHUDClone);
+		GDREGISTER_CLASS(AIGameGitHubImport);
 		GDREGISTER_CLASS(AIGameGameScaffolder);
 		GDREGISTER_CLASS(AIGameEngineKnowledge);
 		GDREGISTER_CLASS(AIGameAssetLibrary);

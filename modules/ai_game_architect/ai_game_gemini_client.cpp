@@ -122,6 +122,23 @@ Error AIGameGeminiClient::start_user_message_with_hud_reference(const String &p_
 	return _dispatch_pending_request();
 }
 
+Error AIGameGeminiClient::start_github_import_rebuild(const String &p_url, const String &p_branch) {
+	ERR_FAIL_COND_V(orchestrator.is_null(), ERR_UNCONFIGURED);
+	if (busy) {
+		return ERR_BUSY;
+	}
+
+	Dictionary started = orchestrator->start_chat_from_github_import(p_url, p_branch);
+	if (!(bool)started.get("ok", false)) {
+		emit_signal(SNAME("loop_failed"), String(started.get("error", "github_import_failed")));
+		return ERR_INVALID_PARAMETER;
+	}
+
+	busy = true;
+	emit_signal(SNAME("loop_started"), started);
+	return _dispatch_pending_request();
+}
+
 void AIGameGeminiClient::cancel() {
 	if (http) {
 		http->cancel_request();
@@ -187,6 +204,7 @@ void AIGameGeminiClient::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_busy"), &AIGameGeminiClient::is_busy);
 	ClassDB::bind_method(D_METHOD("start_user_message", "message"), &AIGameGeminiClient::start_user_message);
 	ClassDB::bind_method(D_METHOD("start_user_message_with_hud_reference", "message", "image_path"), &AIGameGeminiClient::start_user_message_with_hud_reference, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("start_github_import_rebuild", "url", "branch"), &AIGameGeminiClient::start_github_import_rebuild, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("cancel"), &AIGameGeminiClient::cancel);
 
 	ADD_SIGNAL(MethodInfo("loop_started", PropertyInfo(Variant::DICTIONARY, "info")));

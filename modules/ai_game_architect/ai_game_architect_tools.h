@@ -118,6 +118,11 @@ public:
 	Dictionary prepare_hud_clone_feedback_images() const; // encode ref+preview(+diff) for multimodal refine
 	String get_last_hud_preview_path() const;
 
+	Dictionary import_github_project(const String &p_url, const String &p_branch = String());
+	Dictionary get_last_github_import() const;
+	Dictionary analyze_local_project_dir(const String &p_dir);
+	String get_github_rebuild_prompt() const;
+
 	AIGameArchitectTools();
 	~AIGameArchitectTools();
 
@@ -126,4 +131,5 @@ private:
 	Dictionary hud_skin;
 	Dictionary last_compare;
 	String last_hud_preview_path;
+	Dictionary last_github_import;
 };

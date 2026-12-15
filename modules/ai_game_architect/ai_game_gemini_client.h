@@ -58,6 +58,7 @@ public:
 	bool is_busy() const { return busy; }
 	Error start_user_message(const String &p_message);
 	Error start_user_message_with_hud_reference(const String &p_message, const String &p_image_path = String());
+	Error start_github_import_rebuild(const String &p_url, const String &p_branch = String());
 	void cancel();
 
 	AIGameGeminiClient();

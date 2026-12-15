@@ -35,6 +35,7 @@
 #include "ai_game_autocorrector.h"
 #include "ai_game_engine_knowledge.h"
 #include "ai_game_game_scaffolder.h"
+#include "ai_game_github_import.h"
 #include "ai_game_hud_builder.h"
 #include "ai_game_hud_clone.h"
 #include "ai_game_theme_factory.h"
@@ -571,6 +572,44 @@ Dictionary AIGameArchitectTools::get_tool_schemas() const {
 		params["properties"] = props;
 		add("get_hud_clone_status", "Return reference/skin/last compare status and clone workflow instructions.", params);
 	}
+	{
+		Dictionary props;
+		Dictionary url;
+		url["type"] = "string";
+		url["description"] = "GitHub URL or owner/repo. Works for Google AI Studio exports pushed to GitHub.";
+		props["url"] = url;
+		Dictionary branch;
+		branch["type"] = "string";
+		props["branch"] = branch;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		Array req;
+		req.push_back("url");
+		params["required"] = req;
+		add("import_github_project", "Fetch a GitHub repo (AI Studio/web or Godot), analyze sources, copy assets, return a native Godot rebuild brief.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("get_last_github_import", "Return the last import_github_project analysis/assets/rebuild prompt.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary dir;
+		dir["type"] = "string";
+		dir["description"] = "Absolute or res:// path to an already-downloaded project folder.";
+		props["dir"] = dir;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		Array req;
+		req.push_back("dir");
+		params["required"] = req;
+		add("analyze_local_project_dir", "Analyze a local project folder (AI Studio export unzipped, web game, or Godot) for native rebuild.", params);
+	}
 
 	return schemas;
 }
@@ -674,6 +713,15 @@ Dictionary AIGameArchitectTools::call_tool(const String &p_name, const Dictionar
 	}
 	if (p_name == "get_hud_clone_status") {
 		return get_hud_clone_status();
+	}
+	if (p_name == "import_github_project") {
+		return import_github_project(p_args.get("url", String()), p_args.get("branch", String()));
+	}
+	if (p_name == "get_last_github_import") {
+		return get_last_github_import();
+	}
+	if (p_name == "analyze_local_project_dir") {
+		return analyze_local_project_dir(p_args.get("dir", String()));
 	}
 
 	Dictionary err;
@@ -1782,6 +1830,88 @@ String AIGameArchitectTools::get_last_hud_preview_path() const {
 	return last_hud_preview_path;
 }
 
+static Dictionary _slim_github_import_for_tool(const Dictionary &p_full) {
+	Dictionary slim = p_full;
+	if (slim.has("analysis")) {
+		Dictionary analysis = slim["analysis"];
+		Array samples = analysis.get("source_samples", Array());
+		Array slim_samples;
+		for (int i = 0; i < samples.size() && i < 8; i++) {
+			Dictionary s = samples[i];
+			Dictionary ss;
+			ss["path"] = s.get("path", String());
+			ss["chars"] = String(s.get("text", String())).length();
+			slim_samples.push_back(ss);
+		}
+		analysis["source_samples"] = slim_samples;
+		analysis["readme"] = String(analysis.get("readme", String())).left(1200);
+		analysis["package_json"] = String(analysis.get("package_json", String())).left(800);
+		slim["analysis"] = analysis;
+	}
+	// Full rebuild prompt stays in last_github_import; avoid flooding the tool transcript.
+	slim["rebuild_prompt_chars"] = String(p_full.get("rebuild_prompt", String())).length();
+	slim.erase("rebuild_prompt");
+	return slim;
+}
+
+Dictionary AIGameArchitectTools::import_github_project(const String &p_url, const String &p_branch) {
+	Dictionary result = AIGameGitHubImport::import_github_project(p_url, p_branch);
+	last_github_import = result;
+#ifdef TOOLS_ENABLED
+	if ((bool)result.get("ok", false) && EditorInterface::get_singleton()) {
+		Dictionary assets = result.get("assets", Dictionary());
+		Array copied = assets.get("copied", Array());
+		for (int i = 0; i < copied.size(); i++) {
+			Dictionary c = copied[i];
+			EditorInterface::get_singleton()->get_resource_filesystem()->update_file(String(c.get("to", "")));
+		}
+	}
+#endif
+	return _slim_github_import_for_tool(result);
+}
+
+Dictionary AIGameArchitectTools::get_last_github_import() const {
+	if (last_github_import.is_empty()) {
+		Dictionary out;
+		out["ok"] = false;
+		out["error"] = "no_import";
+		return out;
+	}
+	return _slim_github_import_for_tool(last_github_import);
+}
+
+Dictionary AIGameArchitectTools::analyze_local_project_dir(const String &p_dir) {
+	Dictionary analysis = AIGameGitHubImport::analyze_project_dir(p_dir);
+	if (!(bool)analysis.get("ok", false)) {
+		return analysis;
+	}
+	Dictionary assets = AIGameGitHubImport::copy_usable_assets(p_dir);
+	Dictionary wrapped;
+	wrapped["ok"] = true;
+	wrapped["method"] = "local_dir";
+	wrapped["local_dir"] = p_dir;
+	wrapped["repo"] = String(p_dir).get_file();
+	wrapped["https"] = "";
+	wrapped["analysis"] = analysis;
+	wrapped["assets"] = assets;
+	wrapped["rebuild_prompt"] = AIGameGitHubImport::build_native_rebuild_prompt(wrapped);
+	last_github_import = wrapped;
+#ifdef TOOLS_ENABLED
+	if (EditorInterface::get_singleton()) {
+		Array copied = assets.get("copied", Array());
+		for (int i = 0; i < copied.size(); i++) {
+			Dictionary c = copied[i];
+			EditorInterface::get_singleton()->get_resource_filesystem()->update_file(String(c.get("to", "")));
+		}
+	}
+#endif
+	return _slim_github_import_for_tool(wrapped);
+}
+
+String AIGameArchitectTools::get_github_rebuild_prompt() const {
+	return String(last_github_import.get("rebuild_prompt", String()));
+}
+
 Dictionary AIGameArchitectTools::apply_hud_from_layout_spec(const Dictionary &p_layout_spec, const String &p_scene_path, bool p_save) {
 	ensure_design_system();
 	Dictionary spec = p_layout_spec;
@@ -1849,4 +1979,8 @@ void AIGameArchitectTools::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_hud_clone_status"), &AIGameArchitectTools::get_hud_clone_status);
 	ClassDB::bind_method(D_METHOD("prepare_hud_clone_feedback_images"), &AIGameArchitectTools::prepare_hud_clone_feedback_images);
 	ClassDB::bind_method(D_METHOD("get_last_hud_preview_path"), &AIGameArchitectTools::get_last_hud_preview_path);
+	ClassDB::bind_method(D_METHOD("import_github_project", "url", "branch"), &AIGameArchitectTools::import_github_project, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("get_last_github_import"), &AIGameArchitectTools::get_last_github_import);
+	ClassDB::bind_method(D_METHOD("analyze_local_project_dir", "dir"), &AIGameArchitectTools::analyze_local_project_dir);
+	ClassDB::bind_method(D_METHOD("get_github_rebuild_prompt"), &AIGameArchitectTools::get_github_rebuild_prompt);
 }

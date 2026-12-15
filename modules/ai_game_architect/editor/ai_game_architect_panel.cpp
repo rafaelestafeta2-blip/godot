@@ -112,6 +112,12 @@ void AIGameArchitectPanel::_set_touch_min_sizes() {
 	if (btn_clear_hud_ref) {
 		btn_clear_hud_ref->set_custom_minimum_size(Size2(0, secondary_h));
 	}
+	if (btn_import_github) {
+		btn_import_github->set_custom_minimum_size(Size2(0, action_h));
+	}
+	if (github_url_edit) {
+		github_url_edit->set_custom_minimum_size(Size2(0, field_h));
+	}
 	if (api_key_edit) {
 		api_key_edit->set_custom_minimum_size(Size2(0, field_h));
 	}
@@ -214,6 +220,50 @@ void AIGameArchitectPanel::_refresh_hud_ref_label() {
 	}
 }
 
+bool AIGameArchitectPanel::_looks_like_github_url(const String &p_text) {
+	const String t = p_text.strip_edges().to_lower();
+	if (t.contains("github.com/")) {
+		return true;
+	}
+	// owner/repo shorthand
+	if (!t.contains(" ") && t.count("/") == 1 && !t.begins_with("http") && !t.begins_with("res://")) {
+		return true;
+	}
+	return false;
+}
+
+void AIGameArchitectPanel::_on_import_github_pressed() {
+	_save_settings();
+	ERR_FAIL_NULL(gemini);
+	String url = github_url_edit ? github_url_edit->get_text().strip_edges() : String();
+	if (url.is_empty() && input_edit) {
+		url = input_edit->get_text().strip_edges();
+	}
+	if (url.is_empty()) {
+		Dictionary m;
+		m["role"] = "assistant";
+		m["kind"] = "error";
+		m["text"] = "Paste a public GitHub URL (AI Studio export / web game / Godot repo).";
+		_append_chat_bubble(m);
+		return;
+	}
+	_set_busy_ui(true);
+	Dictionary status;
+	status["role"] = "assistant";
+	status["kind"] = "status";
+	status["text"] = "Importing GitHub project and starting native Godot rebuild…";
+	_append_chat_bubble(status);
+	Error err = gemini->start_github_import_rebuild(url, String());
+	if (err != OK) {
+		_set_busy_ui(false);
+		Dictionary m;
+		m["role"] = "assistant";
+		m["kind"] = "error";
+		m["text"] = err == ERR_BUSY ? "Agent is already running." : "GitHub import failed (public repo? API key set?).";
+		_append_chat_bubble(m);
+	}
+}
+
 void AIGameArchitectPanel::_on_send_pressed() {
 	_save_settings();
 	ERR_FAIL_NULL(gemini);
@@ -225,6 +275,15 @@ void AIGameArchitectPanel::_on_send_pressed() {
 		} else {
 			return;
 		}
+	}
+	// Convenience: pasting a GitHub link in chat triggers import→native rebuild.
+	if (_looks_like_github_url(msg) && pending_hud_ref_path.is_empty()) {
+		if (github_url_edit) {
+			github_url_edit->set_text(msg);
+		}
+		input_edit->set_text("");
+		_on_import_github_pressed();
+		return;
 	}
 	input_edit->set_text("");
 	_set_busy_ui(true);
@@ -469,6 +528,18 @@ AIGameArchitectPanel::AIGameArchitectPanel() {
 	btn_scaffold_action->connect(SceneStringName(pressed), callable_mp(this, &AIGameArchitectPanel::_on_scaffold_action_pressed));
 	root->add_child(btn_scaffold_action);
 
+	Label *gh_lbl = memnew(Label);
+	gh_lbl->set_text(TTR("GitHub / AI Studio export"));
+	root->add_child(gh_lbl);
+	github_url_edit = memnew(LineEdit);
+	github_url_edit->set_placeholder("https://github.com/owner/repo");
+	root->add_child(github_url_edit);
+	btn_import_github = memnew(Button);
+	btn_import_github->set_text(TTR("Import → native Godot"));
+	btn_import_github->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	btn_import_github->connect(SceneStringName(pressed), callable_mp(this, &AIGameArchitectPanel::_on_import_github_pressed));
+	root->add_child(btn_import_github);
+
 	HBoxContainer *hud_ref_row = memnew(HBoxContainer);
 	root->add_child(hud_ref_row);
 	btn_attach_hud = memnew(Button);
@@ -557,7 +628,7 @@ AIGameArchitectPanel::AIGameArchitectPanel() {
 	Dictionary welcome;
 	welcome["role"] = "assistant";
 	welcome["kind"] = "status";
-	welcome["text"] = "Phone-first native Godot agent. Attach a HUD screenshot (Attach HUD image) + Send to recreate layout/labels/buttons via Gemini vision. Also has live ClassDB lookup + AAAA scaffolds.";
+	welcome["text"] = "Native Godot agent: scaffold games, clone HUDs from screenshots, or paste a GitHub URL (Google AI Studio / web export) → Import to rebuild as native Godot scenes + GDScript.";
 	_append_chat_bubble(welcome);
 
 	_set_touch_min_sizes();
