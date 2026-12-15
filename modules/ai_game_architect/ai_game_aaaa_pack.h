@@ -21,7 +21,19 @@ public:
 	static String action_hud_script();
 	static String action_joystick_script();
 	static String action_main_scene_tscn(const String &p_title);
+
+	static String rpg_player_script();
+	static String rpg_hud_script();
+	static String rpg_main_scene_tscn(const String &p_title);
+
+	static String racing_player_script();
+	static String racing_hud_script();
+	static String racing_main_scene_tscn(const String &p_title);
+
 	static Dictionary action_quality_checklist();
+	static Dictionary quality_checklist_for_genre(const String &p_genre);
 	static String android_export_presets_snippet();
-	static Dictionary run_static_quality_gate();
+	static Dictionary run_static_quality_gate(const String &p_genre = "action_mobile");
+	static Dictionary validate_gdscript_source(const String &p_path, const String &p_code);
+	static String studio_hud_rules_text();
 };

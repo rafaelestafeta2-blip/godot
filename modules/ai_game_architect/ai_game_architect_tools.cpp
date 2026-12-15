@@ -1311,6 +1311,9 @@ Dictionary AIGameArchitectTools::scaffold_mobile_game(const String &p_genre, con
 	Dictionary coin_write;
 	Dictionary gm_write;
 	Dictionary joy_write;
+	Array script_validations;
+	script_validations.push_back(AIGameAAAAPack::validate_gdscript_source("res://scripts/player.gd", AIGameGameScaffolder::player_script_source(genre)));
+	script_validations.push_back(AIGameAAAAPack::validate_gdscript_source("res://scripts/hud_controller.gd", AIGameGameScaffolder::hud_script_source(genre)));
 	if (genre == "action_mobile") {
 		enemy_write = write_gdscript("res://scripts/enemy.gd", AIGameAAAAPack::action_enemy_script());
 		coin_write = write_gdscript("res://scripts/coin.gd", AIGameAAAAPack::action_coin_script());
@@ -1332,6 +1335,15 @@ Dictionary AIGameArchitectTools::scaffold_mobile_game(const String &p_genre, con
 			out["coin"] = coin_write;
 			out["game_manager"] = gm_write;
 			out["joystick"] = joy_write;
+			return out;
+		}
+	}
+	for (int i = 0; i < script_validations.size(); i++) {
+		Dictionary v = script_validations[i];
+		if (!(bool)v.get("ok", false)) {
+			out["ok"] = false;
+			out["error"] = "gdscript_validation_failed";
+			out["validations"] = script_validations;
 			return out;
 		}
 	}
@@ -1373,9 +1385,9 @@ Dictionary AIGameArchitectTools::scaffold_mobile_game(const String &p_genre, con
 #endif
 
 	Dictionary auto_fix = run_autocorrect_cycle(2);
-	Dictionary quality = run_quality_gate();
+	Dictionary quality = AIGameAAAAPack::run_static_quality_gate(genre);
 	Dictionary android = configure_android_export();
-	out["ok"] = true;
+	out["ok"] = (bool)quality.get("clean", false);
 	out["genre"] = genre;
 	out["game_title"] = title;
 	out["scene_path"] = scene_path;
@@ -1395,14 +1407,29 @@ Dictionary AIGameArchitectTools::scaffold_mobile_game(const String &p_genre, con
 	out["autocorrect"] = auto_fix;
 	out["quality_gate"] = quality;
 	out["android_export"] = android;
+	out["script_validations"] = script_validations;
 	out["template"] = AIGameGameScaffolder::describe_template(genre);
 	out["grade"] = quality.get("grade", "UNKNOWN");
-	out["next_step"] = "Press Play on the Android editor. Use virtual joystick + Jump/Dash/Fire. Reach the green goal. Then Export Android APK.";
+	out["next_step"] = "Press Play. Then use Godot Project > Export > Android for a native game APK (engine built-in).";
+	if (!(bool)out["ok"]) {
+		out["error"] = "quality_gate_failed";
+	}
 	return out;
 }
 
 Dictionary AIGameArchitectTools::run_quality_gate() {
-	return AIGameAAAAPack::run_static_quality_gate();
+	// Infer genre from main scene tokens when possible.
+	String genre = "action_mobile";
+	if (FileAccess::exists("res://scenes/main.tscn")) {
+		Ref<FileAccess> f = FileAccess::open("res://scenes/main.tscn", FileAccess::READ);
+		const String body = f.is_valid() ? f->get_as_text() : String();
+		if (body.contains("AttackButton") && body.contains("MPBar")) {
+			genre = "rpg_adventure";
+		} else if (body.contains("NitroButton") && body.contains("LapLabel")) {
+			genre = "racing";
+		}
+	}
+	return AIGameAAAAPack::run_static_quality_gate(genre);
 }
 
 Dictionary AIGameArchitectTools::configure_android_export() {
@@ -1425,7 +1452,7 @@ Dictionary AIGameArchitectTools::configure_android_export() {
 	out["ok"] = true;
 	out["path"] = path;
 	out["architectures"] = "arm64-v8a";
-	out["note"] = "Open Project > Export > Android after installing export templates / custom editor build.";
+	out["note"] = "Godot already exports native game APKs via Project > Export > Android. This preset just pre-fills arm64 + mobile settings.";
 	return out;
 }
 

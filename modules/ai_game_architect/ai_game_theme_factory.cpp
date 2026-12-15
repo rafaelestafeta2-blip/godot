@@ -134,14 +134,16 @@ Dictionary AIGameThemeFactory::get_design_tokens() {
 
 String AIGameThemeFactory::get_hud_ui_rules_text() {
 	return String(
-			"# AI Game Architect — HUD / UI Rules (mandatory)\n\n"
+			"# AI Game Architect — Studio-grade HUD Rules (mandatory)\n\n"
 			"1. NEVER place Control nodes with absolute `position = Vector2(...)` for layout.\n"
 			"2. NEVER ship default Godot gray StyleBoxes; always apply `base_game_theme.tres`.\n"
 			"3. Root HUD must be: `CanvasLayer` → `MarginContainer` (safe-area) → layout containers.\n"
-			"4. Prefer `anchors_preset` / `set_anchors_and_offsets_preset`, `HBoxContainer`, `VBoxContainer`, `CenterContainer`.\n"
-			"5. Use design tokens from AIGameThemeFactory (glass panels, teal accent, rounded corners).\n"
-			"6. Touch targets must be >= 48px tall for mobile.\n"
-			"7. One job per HUD section; avoid overlapping floating badges on gameplay media.\n");
+			"4. Prefer containers + size flags; wrap status rows in `GlassPanel` / `HUDChrome` PanelContainers.\n"
+			"5. Design tokens: deep glass, teal accent, large HUDTitle, pill ProgressBars, AccentButton >= 52px.\n"
+			"6. Touch targets >= 52px on phones; virtual joystick or clear left/right pads.\n"
+			"7. One job per section (top status / playfield gap / bottom actions). No floating badge clutter.\n"
+			"8. Before inventing UI node types, call describe_engine_class / search_engine_api.\n"
+			"9. Match Google AI Studio polish: hierarchy, breathing space, glass chrome, strong contrast.\n");
 }
 
 Ref<Theme> AIGameThemeFactory::create_base_game_theme() {
@@ -153,6 +155,7 @@ Ref<Theme> AIGameThemeFactory::create_base_game_theme() {
 	const Color text_muted = t["text_muted"];
 	const int radius_md = t["radius_md"];
 	const int radius_sm = t["radius_sm"];
+	const int radius_lg = t["radius_lg"];
 	const int touch_min = t["touch_min_height"];
 
 	Ref<Theme> theme;
@@ -188,35 +191,68 @@ Ref<Theme> AIGameThemeFactory::create_base_game_theme() {
 	theme->set_font_size("font_size", "Label", 16);
 
 	theme->set_type_variation("HUDTitle", "Label");
-	theme->set_font_size("font_size", "HUDTitle", 28);
+	theme->set_font_size("font_size", "HUDTitle", 30);
 	theme->set_color("font_color", "HUDTitle", text_primary);
+	theme->set_constant("shadow_offset_y", "HUDTitle", 2);
 
 	theme->set_type_variation("HUDCaption", "Label");
-	theme->set_font_size("font_size", "HUDCaption", 13);
+	theme->set_font_size("font_size", "HUDCaption", 14);
 	theme->set_color("font_color", "HUDCaption", text_muted);
+
+	theme->set_type_variation("HUDChip", "Label");
+	theme->set_font_size("font_size", "HUDChip", 12);
+	theme->set_color("font_color", "HUDChip", accent);
 
 	theme->set_type_variation("GlassPanel", "PanelContainer");
 	theme->set_stylebox("panel", "GlassPanel", panel);
 
+	// Studio chrome bar (top status / bottom tray).
+	Ref<StyleBoxFlat> chrome = _make_glass_panel(Color(0.07f, 0.09f, 0.13f, 0.82f), radius_lg, 0.28f);
+	chrome->set_content_margin_individual(16, 12, 16, 12);
+	chrome->set_shadow_size(18);
+	chrome->set_shadow_color(Color(0, 0, 0, 0.35f));
+	theme->set_type_variation("HUDChrome", "PanelContainer");
+	theme->set_stylebox("panel", "HUDChrome", chrome);
+
 	theme->set_type_variation("AccentButton", "Button");
-	Ref<StyleBoxFlat> accent_btn = _make_button_style(accent, radius_sm);
-	Ref<StyleBoxFlat> accent_btn_hover = _make_button_style(accent.lightened(0.08f), radius_sm);
-	Ref<StyleBoxFlat> accent_btn_pressed = _make_button_style(accent.darkened(0.08f), radius_sm, true);
+	Ref<StyleBoxFlat> accent_btn = _make_button_style(accent, radius_md);
+	accent_btn->set_content_margin_individual(18, 14, 18, 14);
+	Ref<StyleBoxFlat> accent_btn_hover = _make_button_style(accent.lightened(0.1f), radius_md);
+	accent_btn_hover->set_content_margin_individual(18, 14, 18, 14);
+	Ref<StyleBoxFlat> accent_btn_pressed = _make_button_style(accent.darkened(0.08f), radius_md, true);
+	accent_btn_pressed->set_content_margin_individual(18, 14, 18, 14);
 	theme->set_stylebox("normal", "AccentButton", accent_btn);
 	theme->set_stylebox("hover", "AccentButton", accent_btn_hover);
 	theme->set_stylebox("pressed", "AccentButton", accent_btn_pressed);
-	theme->set_color("font_color", "AccentButton", Color(0.05f, 0.08f, 0.10f, 1.0f));
+	theme->set_color("font_color", "AccentButton", Color(0.04f, 0.07f, 0.09f, 1.0f));
+	theme->set_font_size("font_size", "AccentButton", 17);
+	theme->set_constant("minimum_height", "AccentButton", touch_min);
 
-	Ref<StyleBoxFlat> progress_bg = _make_glass_panel(Color(0.12f, 0.14f, 0.18f, 0.9f), 999);
-	progress_bg->set_content_margin_all(2);
+	theme->set_type_variation("GhostButton", "Button");
+	Ref<StyleBoxFlat> ghost = _make_button_style(Color(1, 1, 1, 0.06f), radius_md);
+	ghost->set_border_width_all(1);
+	ghost->set_border_color(Color(1, 1, 1, 0.14f));
+	ghost->set_content_margin_individual(16, 12, 16, 12);
+	theme->set_stylebox("normal", "GhostButton", ghost);
+	theme->set_stylebox("hover", "GhostButton", btn_hover);
+	theme->set_stylebox("pressed", "GhostButton", btn_pressed);
+	theme->set_color("font_color", "GhostButton", text_primary);
+
+	Ref<StyleBoxFlat> progress_bg = _make_glass_panel(Color(0.10f, 0.12f, 0.16f, 0.95f), 999);
+	progress_bg->set_content_margin_all(3);
 	progress_bg->set_shadow_size(0);
+	progress_bg->set_border_width_all(1);
+	progress_bg->set_border_color(Color(1, 1, 1, 0.08f));
 	Ref<StyleBoxFlat> progress_fill;
 	progress_fill.instantiate();
 	progress_fill->set_bg_color(accent);
 	progress_fill->set_corner_radius_all(999);
+	progress_fill->set_shadow_size(6);
+	progress_fill->set_shadow_color(Color(accent.r, accent.g, accent.b, 0.35f));
 	theme->set_stylebox("background", "ProgressBar", progress_bg);
 	theme->set_stylebox("fill", "ProgressBar", progress_fill);
 	theme->set_color("font_color", "ProgressBar", text_primary);
+	theme->set_font_size("font_size", "ProgressBar", 12);
 
 	Ref<StyleBoxFlat> line_edit = _make_glass_panel(Color(0.07f, 0.09f, 0.12f, 0.92f), radius_sm, 0.12f);
 	line_edit->set_content_margin_individual(14, 10, 14, 10);

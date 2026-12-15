@@ -151,8 +151,8 @@ String AIGameAAAAPack::action_game_manager_script() {
 			"\n"
 			"@export var player_path: NodePath = ^\"../World/Player\"\n"
 			"@export var overlay_path: NodePath = ^\"../HUD/SafeArea/Content/Overlay\"\n"
-			"@export var overlay_label_path: NodePath = ^\"../HUD/SafeArea/Content/Overlay/OverlayPanel/OverlayLabel\"\n"
-			"@export var restart_button_path: NodePath = ^\"../HUD/SafeArea/Content/Overlay/OverlayPanel/RestartButton\"\n"
+			"@export var overlay_label_path: NodePath = ^\"../HUD/SafeArea/Content/Overlay/OverlayChrome/OverlayPanel/OverlayLabel\"\n"
+			"@export var restart_button_path: NodePath = ^\"../HUD/SafeArea/Content/Overlay/OverlayChrome/OverlayPanel/RestartButton\"\n"
 			"\n"
 			"var _player: Node\n"
 			"var _overlay: Control\n"
@@ -188,6 +188,8 @@ String AIGameAAAAPack::action_game_manager_script() {
 			"\tif _overlay:\n"
 			"\t\t_overlay.visible = true\n"
 			"\t\t_overlay.process_mode = Node.PROCESS_MODE_WHEN_PAUSED\n"
+			"\t\t_overlay.modulate.a = 0.0\n"
+			"\t\tcreate_tween().tween_property(_overlay, \"modulate:a\", 1.0, 0.28)\n"
 			"\tif _label:\n"
 			"\t\t_label.text = \"YOU WIN\" if won else \"GAME OVER\"\n"
 			"\n"
@@ -245,14 +247,16 @@ String AIGameAAAAPack::action_hud_script() {
 	return String(
 			"extends CanvasLayer\n"
 			"\n"
-			"@onready var health_label: Label = $SafeArea/Content/RootLayout/TopBar/HealthLabel\n"
-			"@onready var health_bar: ProgressBar = $SafeArea/Content/RootLayout/TopBar/HealthBar\n"
-			"@onready var score_label: Label = $SafeArea/Content/RootLayout/TopBar/ScoreLabel\n"
-			"@onready var jump_button: Button = $SafeArea/Content/RootLayout/BottomBar/RightActions/JumpButton\n"
-			"@onready var dash_button: Button = $SafeArea/Content/RootLayout/BottomBar/RightActions/DashButton\n"
-			"@onready var fire_button: Button = $SafeArea/Content/RootLayout/BottomBar/RightActions/FireButton\n"
-			"@onready var pause_button: Button = $SafeArea/Content/RootLayout/TopBar/PauseButton\n"
-			"@onready var joystick: Control = $SafeArea/Content/RootLayout/BottomBar/Joystick\n"
+			"@onready var health_label: Label = $SafeArea/Content/RootLayout/TopChrome/TopBar/HealthLabel\n"
+			"@onready var health_bar: ProgressBar = $SafeArea/Content/RootLayout/TopChrome/TopBar/HealthBar\n"
+			"@onready var score_label: Label = $SafeArea/Content/RootLayout/TopChrome/TopBar/ScoreLabel\n"
+			"@onready var jump_button: Button = $SafeArea/Content/RootLayout/BottomChrome/BottomBar/RightActions/JumpButton\n"
+			"@onready var dash_button: Button = $SafeArea/Content/RootLayout/BottomChrome/BottomBar/RightActions/DashButton\n"
+			"@onready var fire_button: Button = $SafeArea/Content/RootLayout/BottomChrome/BottomBar/RightActions/FireButton\n"
+			"@onready var pause_button: Button = $SafeArea/Content/RootLayout/TopChrome/TopBar/PauseButton\n"
+			"@onready var joystick: Control = $SafeArea/Content/RootLayout/BottomChrome/BottomBar/Joystick\n"
+			"@onready var top_chrome: Control = $SafeArea/Content/RootLayout/TopChrome\n"
+			"@onready var bottom_chrome: Control = $SafeArea/Content/RootLayout/BottomChrome\n"
 			"\n"
 			"@export var player_path: NodePath = ^\"../World/Player\"\n"
 			"var _player: CharacterBody2D\n"
@@ -260,6 +264,8 @@ String AIGameAAAAPack::action_hud_script() {
 			"func _ready() -> void:\n"
 			"\tprocess_mode = Node.PROCESS_MODE_ALWAYS\n"
 			"\t_player = get_node_or_null(player_path) as CharacterBody2D\n"
+			"\t_pulse_in(top_chrome)\n"
+			"\t_pulse_in(bottom_chrome, 0.08)\n"
 			"\tjump_button.pressed.connect(func() -> void:\n"
 			"\t\tif _player and _player.has_method(\"on_jump\"):\n"
 			"\t\t\t_player.on_jump()\n"
@@ -287,6 +293,15 @@ String AIGameAAAAPack::action_hud_script() {
 			"\t\t\t_player.score_changed.connect(_on_score)\n"
 			"\t_on_health(100)\n"
 			"\t_on_score(0)\n"
+			"\n"
+			"func _pulse_in(node: Control, delay: float = 0.0) -> void:\n"
+			"\tif node == null:\n"
+			"\t\treturn\n"
+			"\tnode.modulate.a = 0.0\n"
+			"\tvar tw := create_tween()\n"
+			"\tif delay > 0.0:\n"
+			"\t\ttw.tween_interval(delay)\n"
+			"\ttw.tween_property(node, \"modulate:a\", 1.0, 0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)\n"
 			"\n"
 			"func _on_health(value: int) -> void:\n"
 			"\thealth_label.text = \"HP %d\" % value\n"
@@ -471,39 +486,46 @@ String AIGameAAAAPack::action_main_scene_tscn(const String &p_title) {
 			"anchor_bottom = 1.0\n"
 			"grow_horizontal = 2\n"
 			"grow_vertical = 2\n\n"
-			"[node name=\"TopBar\" type=\"HBoxContainer\" parent=\"HUD/SafeArea/Content/RootLayout\"]\n"
+			"[node name=\"TopChrome\" type=\"PanelContainer\" parent=\"HUD/SafeArea/Content/RootLayout\"]\n"
+			"layout_mode = 2\n"
+			"theme_type_variation = &\"HUDChrome\"\n\n"
+			"[node name=\"TopBar\" type=\"HBoxContainer\" parent=\"HUD/SafeArea/Content/RootLayout/TopChrome\"]\n"
 			"layout_mode = 2\n\n"
-			"[node name=\"HealthLabel\" type=\"Label\" parent=\"HUD/SafeArea/Content/RootLayout/TopBar\"]\n"
+			"[node name=\"HealthLabel\" type=\"Label\" parent=\"HUD/SafeArea/Content/RootLayout/TopChrome/TopBar\"]\n"
 			"layout_mode = 2\n"
 			"theme_type_variation = &\"HUDTitle\"\n"
 			"text = \"HP 100\"\n\n"
-			"[node name=\"HealthBar\" type=\"ProgressBar\" parent=\"HUD/SafeArea/Content/RootLayout/TopBar\"]\n"
-			"custom_minimum_size = Vector2(160, 18)\n"
+			"[node name=\"HealthBar\" type=\"ProgressBar\" parent=\"HUD/SafeArea/Content/RootLayout/TopChrome/TopBar\"]\n"
+			"custom_minimum_size = Vector2(180, 20)\n"
 			"layout_mode = 2\n"
 			"value = 100.0\n"
 			"show_percentage = false\n\n"
-			"[node name=\"TopSpacer\" type=\"Control\" parent=\"HUD/SafeArea/Content/RootLayout/TopBar\"]\n"
+			"[node name=\"TopSpacer\" type=\"Control\" parent=\"HUD/SafeArea/Content/RootLayout/TopChrome/TopBar\"]\n"
 			"layout_mode = 2\n"
 			"size_flags_horizontal = 3\n\n"
-			"[node name=\"ScoreLabel\" type=\"Label\" parent=\"HUD/SafeArea/Content/RootLayout/TopBar\"]\n"
+			"[node name=\"ScoreLabel\" type=\"Label\" parent=\"HUD/SafeArea/Content/RootLayout/TopChrome/TopBar\"]\n"
 			"layout_mode = 2\n"
 			"theme_type_variation = &\"HUDCaption\"\n"
 			"text = \"Score 0\"\n\n"
-			"[node name=\"PauseButton\" type=\"Button\" parent=\"HUD/SafeArea/Content/RootLayout/TopBar\"]\n"
-			"custom_minimum_size = Vector2(0, 48)\n"
+			"[node name=\"PauseButton\" type=\"Button\" parent=\"HUD/SafeArea/Content/RootLayout/TopChrome/TopBar\"]\n"
+			"custom_minimum_size = Vector2(96, 52)\n"
 			"layout_mode = 2\n"
+			"theme_type_variation = &\"GhostButton\"\n"
 			"text = \"Pause\"\n\n"
 			"[node name=\"PlayfieldGap\" type=\"Control\" parent=\"HUD/SafeArea/Content/RootLayout\"]\n"
 			"layout_mode = 2\n"
 			"size_flags_vertical = 3\n"
 			"mouse_filter = 2\n\n"
-			"[node name=\"BottomBar\" type=\"HBoxContainer\" parent=\"HUD/SafeArea/Content/RootLayout\"]\n"
+			"[node name=\"BottomChrome\" type=\"PanelContainer\" parent=\"HUD/SafeArea/Content/RootLayout\"]\n"
+						   "layout_mode = 2\n"
+						   "theme_type_variation = &\"HUDChrome\"\n\n"
+						   "[node name=\"BottomBar\" type=\"HBoxContainer\" parent=\"HUD/SafeArea/Content/RootLayout/BottomChrome\"]\n"
 						   "layout_mode = 2\n\n"
-						   "[node name=\"Joystick\" type=\"Control\" parent=\"HUD/SafeArea/Content/RootLayout/BottomBar\"]\n"
-						   "custom_minimum_size = Vector2(132, 132)\n"
+						   "[node name=\"Joystick\" type=\"Control\" parent=\"HUD/SafeArea/Content/RootLayout/BottomChrome/BottomBar\"]\n"
+						   "custom_minimum_size = Vector2(140, 140)\n"
 						   "layout_mode = 2\n"
 						   "script = ExtResource(\"7_joy\")\n\n"
-						   "[node name=\"JoyVisual\" type=\"ColorRect\" parent=\"HUD/SafeArea/Content/RootLayout/BottomBar/Joystick\"]\n"
+						   "[node name=\"JoyVisual\" type=\"ColorRect\" parent=\"HUD/SafeArea/Content/RootLayout/BottomChrome/BottomBar/Joystick\"]\n"
 						   "layout_mode = 1\n"
 						   "anchors_preset = 15\n"
 						   "anchor_right = 1.0\n"
@@ -512,23 +534,23 @@ String AIGameAAAAPack::action_main_scene_tscn(const String &p_title) {
 						   "grow_vertical = 2\n"
 						   "mouse_filter = 2\n"
 						   "color = Color(0.2, 0.78, 0.72, 0.18)\n\n"
-						   "[node name=\"BottomSpacer\" type=\"Control\" parent=\"HUD/SafeArea/Content/RootLayout/BottomBar\"]\n"
+						   "[node name=\"BottomSpacer\" type=\"Control\" parent=\"HUD/SafeArea/Content/RootLayout/BottomChrome/BottomBar\"]\n"
 						   "layout_mode = 2\n"
 						   "size_flags_horizontal = 3\n\n"
-						   "[node name=\"RightActions\" type=\"VBoxContainer\" parent=\"HUD/SafeArea/Content/RootLayout/BottomBar\"]\n"
+						   "[node name=\"RightActions\" type=\"VBoxContainer\" parent=\"HUD/SafeArea/Content/RootLayout/BottomChrome/BottomBar\"]\n"
 						   "layout_mode = 2\n\n"
-						   "[node name=\"JumpButton\" type=\"Button\" parent=\"HUD/SafeArea/Content/RootLayout/BottomBar/RightActions\"]\n"
-						   "custom_minimum_size = Vector2(120, 52)\n"
+						   "[node name=\"JumpButton\" type=\"Button\" parent=\"HUD/SafeArea/Content/RootLayout/BottomChrome/BottomBar/RightActions\"]\n"
+						   "custom_minimum_size = Vector2(128, 56)\n"
 						   "layout_mode = 2\n"
 						   "theme_type_variation = &\"AccentButton\"\n"
 						   "text = \"Jump\"\n\n"
-						   "[node name=\"DashButton\" type=\"Button\" parent=\"HUD/SafeArea/Content/RootLayout/BottomBar/RightActions\"]\n"
-						   "custom_minimum_size = Vector2(120, 52)\n"
+						   "[node name=\"DashButton\" type=\"Button\" parent=\"HUD/SafeArea/Content/RootLayout/BottomChrome/BottomBar/RightActions\"]\n"
+						   "custom_minimum_size = Vector2(128, 56)\n"
 						   "layout_mode = 2\n"
 						   "theme_type_variation = &\"AccentButton\"\n"
 						   "text = \"Dash\"\n\n"
-						   "[node name=\"FireButton\" type=\"Button\" parent=\"HUD/SafeArea/Content/RootLayout/BottomBar/RightActions\"]\n"
-						   "custom_minimum_size = Vector2(120, 52)\n"
+						   "[node name=\"FireButton\" type=\"Button\" parent=\"HUD/SafeArea/Content/RootLayout/BottomChrome/BottomBar/RightActions\"]\n"
+						   "custom_minimum_size = Vector2(128, 56)\n"
 						   "layout_mode = 2\n"
 						   "theme_type_variation = &\"AccentButton\"\n"
 						   "text = \"Fire\"\n\n"
@@ -540,15 +562,18 @@ String AIGameAAAAPack::action_main_scene_tscn(const String &p_title) {
 						   "anchor_bottom = 1.0\n"
 						   "grow_horizontal = 2\n"
 						   "grow_vertical = 2\n\n"
-						   "[node name=\"OverlayPanel\" type=\"VBoxContainer\" parent=\"HUD/SafeArea/Content/Overlay\"]\n"
+						   "[node name=\"OverlayChrome\" type=\"PanelContainer\" parent=\"HUD/SafeArea/Content/Overlay\"]\n"
+						   "layout_mode = 2\n"
+						   "theme_type_variation = &\"GlassPanel\"\n\n"
+						   "[node name=\"OverlayPanel\" type=\"VBoxContainer\" parent=\"HUD/SafeArea/Content/Overlay/OverlayChrome\"]\n"
 						   "layout_mode = 2\n\n"
-						   "[node name=\"OverlayLabel\" type=\"Label\" parent=\"HUD/SafeArea/Content/Overlay/OverlayPanel\"]\n"
+						   "[node name=\"OverlayLabel\" type=\"Label\" parent=\"HUD/SafeArea/Content/Overlay/OverlayChrome/OverlayPanel\"]\n"
 						   "layout_mode = 2\n"
 						   "theme_type_variation = &\"HUDTitle\"\n"
 						   "text = \"") +
 			title + String("\"\n"
 						   "horizontal_alignment = 1\n\n"
-						   "[node name=\"RestartButton\" type=\"Button\" parent=\"HUD/SafeArea/Content/Overlay/OverlayPanel\"]\n"
+						   "[node name=\"RestartButton\" type=\"Button\" parent=\"HUD/SafeArea/Content/Overlay/OverlayChrome/OverlayPanel\"]\n"
 						   "custom_minimum_size = Vector2(220, 52)\n"
 						   "layout_mode = 2\n"
 						   "theme_type_variation = &\"AccentButton\"\n"
@@ -556,27 +581,96 @@ String AIGameAAAAPack::action_main_scene_tscn(const String &p_title) {
 }
 
 Dictionary AIGameAAAAPack::action_quality_checklist() {
+	return quality_checklist_for_genre("action_mobile");
+}
+
+Dictionary AIGameAAAAPack::quality_checklist_for_genre(const String &p_genre) {
 	Dictionary d;
 	Array required;
 	required.push_back("res://scenes/main.tscn");
 	required.push_back("res://scripts/player.gd");
 	required.push_back("res://scripts/hud_controller.gd");
-	required.push_back("res://scripts/enemy.gd");
-	required.push_back("res://scripts/coin.gd");
-	required.push_back("res://scripts/game_manager.gd");
-	required.push_back("res://scripts/virtual_joystick.gd");
 	required.push_back("res://ai_game_architect/design_system/base_game_theme.tres");
-	d["required_paths"] = required;
-	d["must_contain_in_main"] = Array();
 	Array tokens;
 	tokens.push_back("SafeArea");
-	tokens.push_back("Joystick");
-	tokens.push_back("Goal");
-	tokens.push_back("Enemy1");
-	tokens.push_back("Coin1");
-	tokens.push_back("GameManager");
+	tokens.push_back("base_game_theme");
+	tokens.push_back("HUDChrome");
+	tokens.push_back("AccentButton");
+	tokens.push_back("TopChrome");
+	tokens.push_back("BottomChrome");
+	const String g = p_genre.to_lower();
+	if (g == "rpg_adventure" || g == "rpg") {
+		tokens.push_back("AttackButton");
+		tokens.push_back("HPBar");
+		tokens.push_back("GlassPanel");
+		tokens.push_back("Overlay");
+	} else if (g == "racing" || g == "race") {
+		tokens.push_back("NitroButton");
+		tokens.push_back("LapLabel");
+		tokens.push_back("LeftButton");
+		tokens.push_back("NitroBar");
+		tokens.push_back("Overlay");
+	} else {
+		required.push_back("res://scripts/enemy.gd");
+		required.push_back("res://scripts/coin.gd");
+		required.push_back("res://scripts/game_manager.gd");
+		required.push_back("res://scripts/virtual_joystick.gd");
+		tokens.push_back("Joystick");
+		tokens.push_back("Goal");
+		tokens.push_back("Enemy1");
+		tokens.push_back("Coin1");
+		tokens.push_back("GameManager");
+	}
+	d["required_paths"] = required;
 	d["must_contain_in_main"] = tokens;
+	d["genre"] = g.is_empty() ? String("action_mobile") : g;
 	return d;
+}
+
+String AIGameAAAAPack::studio_hud_rules_text() {
+	return String(
+			"Studio HUD (Google AI Studio polish):\n"
+			"- TopChrome + BottomChrome PanelContainers with theme_type_variation=HUDChrome.\n"
+			"- AccentButton / GhostButton >=52px; pill ProgressBars; HUDTitle + HUDCaption.\n"
+			"- Overlays inside GlassPanel; SafeArea margins; no absolute Control positions.\n"
+			"- Fade-in chrome with Tween; one job per section (status / playfield / actions).\n");
+}
+
+Dictionary AIGameAAAAPack::validate_gdscript_source(const String &p_path, const String &p_code) {
+	Dictionary out;
+	Array issues;
+	if (p_code.strip_edges().is_empty()) {
+		issues.push_back("empty_script");
+	}
+	if (!p_code.contains("extends ")) {
+		issues.push_back("missing_extends");
+	}
+	// Common buggy patterns the agent must avoid.
+	if (p_path.contains("hud") || p_path.ends_with("hud_controller.gd")) {
+		if (p_code.contains("position = Vector2(") || p_code.contains(".position = Vector2(")) {
+			issues.push_back("hud_absolute_position_in_script");
+		}
+		if (!p_code.contains("@onready")) {
+			issues.push_back("hud_missing_onready_bindings");
+		}
+	}
+	if (p_code.contains("get_node(\"") && !p_code.contains("@onready") && p_code.count("get_node") > 8) {
+		issues.push_back("prefer_onready_paths");
+	}
+	if (p_path.ends_with("player.gd") && !(p_code.contains("func _physics_process") || p_code.contains("func _process") || p_code.contains("func on_"))) {
+		issues.push_back("player_missing_update_or_input_api");
+	}
+	// Typo / wrong-API traps that produce silent bugs.
+	if (p_code.contains("move_and_slide(") && p_code.contains("velocity") == false && p_code.contains("CharacterBody")) {
+		issues.push_back("characterbody_needs_velocity_before_slide");
+	}
+	if (p_code.contains("body_entered") && !p_code.contains("connect") && !p_code.contains(".body_entered")) {
+		issues.push_back("area_signal_not_connected");
+	}
+	out["ok"] = issues.is_empty();
+	out["path"] = p_path;
+	out["issues"] = issues;
+	return out;
 }
 
 String AIGameAAAAPack::android_export_presets_snippet() {
@@ -614,25 +708,36 @@ String AIGameAAAAPack::android_export_presets_snippet() {
 			"permissions/internet=true\n");
 }
 
-Dictionary AIGameAAAAPack::run_static_quality_gate() {
+Dictionary AIGameAAAAPack::run_static_quality_gate(const String &p_genre) {
 	Dictionary out;
 	Array missing;
 	Array present;
 	Array missing_tokens;
-	Dictionary checklist = action_quality_checklist();
+	Array script_issues;
+	Dictionary checklist = quality_checklist_for_genre(p_genre);
 	Array required = checklist.get("required_paths", Array());
 	for (int i = 0; i < required.size(); i++) {
 		const String path = required[i];
 		if (FileAccess::exists(path)) {
 			present.push_back(path);
+			if (path.ends_with(".gd")) {
+				Ref<FileAccess> sf = FileAccess::open(path, FileAccess::READ);
+				if (sf.is_valid()) {
+					Dictionary v = validate_gdscript_source(path, sf->get_as_text());
+					if (!(bool)v.get("ok", false)) {
+						script_issues.push_back(v);
+					}
+				}
+			}
 		} else {
 			missing.push_back(path);
 		}
 	}
 	const String main_path = "res://scenes/main.tscn";
+	String body;
 	if (FileAccess::exists(main_path)) {
 		Ref<FileAccess> f = FileAccess::open(main_path, FileAccess::READ);
-		const String body = f.is_valid() ? f->get_as_text() : String();
+		body = f.is_valid() ? f->get_as_text() : String();
 		Array tokens = checklist.get("must_contain_in_main", Array());
 		for (int i = 0; i < tokens.size(); i++) {
 			const String token = tokens[i];
@@ -640,14 +745,28 @@ Dictionary AIGameAAAAPack::run_static_quality_gate() {
 				missing_tokens.push_back(token);
 			}
 		}
+		// Anti-bug: HUD branch must not use free-floating position=
+		if (body.contains("[node name=\"HUD\"")) {
+			const String hud = body.substr(body.find("[node name=\"HUD\""));
+			if (hud.contains("\nposition =")) {
+				missing_tokens.push_back("hud_has_absolute_position");
+			}
+		}
+		if (!body.contains("theme_type_variation = &\"AccentButton\"") && !body.contains("theme_type_variation = \"AccentButton\"")) {
+			missing_tokens.push_back("missing_AccentButton_styling");
+		}
 	} else {
 		missing_tokens.push_back("main_scene_missing");
 	}
-	out["ok"] = missing.is_empty() && missing_tokens.is_empty();
-	out["clean"] = out["ok"];
+	const bool clean = missing.is_empty() && missing_tokens.is_empty() && script_issues.is_empty();
+	out["ok"] = clean;
+	out["clean"] = clean;
+	out["genre"] = checklist.get("genre", p_genre);
 	out["present"] = present;
 	out["missing"] = missing;
 	out["missing_tokens"] = missing_tokens;
-	out["grade"] = missing.is_empty() && missing_tokens.is_empty() ? "AAAA_MOBILE_STARTER_PASS" : "NEEDS_WORK";
+	out["script_issues"] = script_issues;
+	out["grade"] = clean ? "AAAA_STUDIO_PASS" : "NEEDS_WORK";
+	out["studio_hud_rules"] = studio_hud_rules_text();
 	return out;
 }

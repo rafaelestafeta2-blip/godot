@@ -1,40 +1,38 @@
 # Path to AAAA-quality native Godot games on Android
 
-Goal: match the “wow” of Android Studio / web-agent game builders, but output **native Godot** playable on a phone.
+Goal: match the “wow” of Google AI Studio / Android Studio agents, but output **native Godot** playable on a phone — with correct engine APIs and studio-grade HUDs.
 
 ## Honest framing
 
-AAAA is a **destination**. The agent cannot magically memorize every line of engine C++, but it can **look up the whole live API**:
+AAAA is a **destination**. The agent cannot memorize every engine line, but it **looks up the live API** and ships gated scaffolds:
 
 | Capability | Status |
 |---|---|
 | Live ClassDB + EditorHelp docs | `search_engine_api`, `describe_engine_class`, `list_classes_inheriting`, `get_engine_systems_map` |
 | Gameplay node suggestions | `suggest_nodes_for_gameplay` |
-| One-shot playable mobile scaffold | `scaffold_mobile_game` (AAAA action pack: enemies, coins, goal, joystick, pause/win) |
-| Touch HUD + SafeArea + theme | Yes |
-| Quality gate + Android export preset | `run_quality_gate`, `configure_android_export` |
-| Gemini iterative refinement | Yes (needs API key + editor) |
+| Playable scaffolds | `scaffold_mobile_game` — action / rpg / racing with HUDChrome glass bars |
+| Studio HUD tokens | `HUDChrome`, `GlassPanel`, `AccentButton`, `GhostButton`, pill bars, fade-in motion |
+| Anti-bug quality gate | `run_quality_gate` + `validate_gdscript_source` + autocorrect |
+| Android export preset | `configure_android_export` (Godot Project → Export → Android builds the APK) |
 | Android editor APK on-device | Build with `docs/ANDROID_BUILD.md` |
 
-## What to do on the phone
+## Agent contract
 
-1. Build/install Godot **Android editor** with this module (`docs/ANDROID_BUILD.md`).
-2. Create/open a project.
-3. Dock **AI Game Architect** → **Scaffold phone game** (or ask Gemini: “cria um platformer mobile”).
-4. Press **Play**. Touch ◀▶ Jump Dash Fire.
-5. Iterate in chat: enemies, levels, polish.
+1. `get_engine_systems_map` + `suggest_nodes_for_gameplay` before inventing nodes.
+2. `scaffold_mobile_game(genre, title)` for a complete starter.
+3. `run_quality_gate` must return `AAAA_STUDIO_PASS` (HUDChrome + AccentButton + no absolute HUD positions).
+4. Iterate only with `describe_engine_class`-backed edits; then `run_autocorrect_cycle`.
+5. Export the **game** with Godot’s built-in Android exporter — do not reinvent exporters.
 
-## Agent contract (native, not web)
+## Genres
 
-- Prefer `scaffold_mobile_game` over assembling HUD-only scenes.
-- Renderer preference: `mobile`.
-- Controls: on-screen touch, ≥52px targets.
-- Validate with `run_autocorrect_cycle` before claiming done.
+- `action_mobile` — platforms, enemies, coins, goal, joystick, pause/win
+- `rpg_adventure` — 3-wave touch combat, HP/MP, Attack/Skill/Item/Flee
+- `racing` — steer/brake/nitro, 3 laps, soft walls, finish overlay
 
-## Next hills toward AAAA
+## Next hills
 
-1. Ship and dogfood the Android editor APK on a real device.
-2. Add level chunk presets, enemy packs, audio hooks.
-3. Eval suite: “request → playable in <N tool turns”.
-4. Performance budgets for mid-range Android GPUs.
-5. Export one-tap from editor to installable game APK.
+1. Dogfood Android editor APK on device.
+2. Level chunk presets + audio hooks.
+3. Eval suite: request → playable in N tool turns.
+4. Mid-range Android GPU budgets.
