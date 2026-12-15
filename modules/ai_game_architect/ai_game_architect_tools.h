@@ -94,6 +94,8 @@ public:
 	Dictionary list_reusable_assets(const String &p_kind = String(), int p_limit = 50);
 	Dictionary suggest_assets_for_task(const String &p_query, int p_limit = 12);
 	Dictionary run_autocorrect_cycle(int p_max_passes = 2);
+	Dictionary scaffold_mobile_game(const String &p_genre = "action_mobile", const String &p_game_title = String(), bool p_set_main_scene = true);
+	Dictionary list_game_templates();
 
 	AIGameArchitectTools();
 	~AIGameArchitectTools();

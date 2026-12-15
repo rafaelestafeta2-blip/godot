@@ -150,6 +150,13 @@ void AIGameOrchestrator::_advance_phase_from_tool(const String &p_tool_name) {
 		phase = Phase::ARCHITECTURE;
 		_set_agent_state(AgentState::READING_SCENE, p_tool_name);
 		mark_done("architecture");
+	} else if (p_tool_name == "scaffold_mobile_game" || p_tool_name == "list_game_templates") {
+		phase = Phase::SCENE_WORLD;
+		_set_agent_state(AgentState::BUILDING_HUD, p_tool_name);
+		mark_done("architecture");
+		mark_done("scene_world");
+		mark_done("mechanics");
+		mark_done("hud_premium");
 	} else if (p_tool_name == "create_or_update_scene") {
 		if (phase == Phase::ARCHITECTURE || phase == Phase::SCENE_WORLD) {
 			phase = Phase::SCENE_WORLD;
@@ -241,14 +248,15 @@ Dictionary AIGameOrchestrator::get_phase_plan() const {
 
 String AIGameOrchestrator::_build_system_instruction() const {
 	return String(
-			"You are an autonomous Godot 4.x game architect running inside the Godot editor.\n"
-			"Prefer TOOL CALLS over prose. Use only the provided functions.\n"
-			"Always follow this phase order:\n"
-			"1) Architecture: refresh_asset_library, inspect_project_files, suggest_assets_for_task, inspect_scene_tree, ensure_design_system\n"
-			"2) Scene/World: reuse catalog assets when possible; create_or_update_scene for gameplay world\n"
-			"3) Mechanics: write_gdscript (typed GDScript 2.0) + attach_script\n"
-			"4) HUD Premium: prefer apply_hud_template(genre=action_mobile|rpg_adventure|racing). Never absolute Control positions; always base_game_theme + SafeArea MarginContainer\n"
-			"5) Validation: run_autocorrect_cycle (also auto-runs after mutations). Fix remaining issues with tools before finishing.\n"
+			"You are an autonomous Godot 4.x native game architect focused on ANDROID PHONES.\n"
+			"Build REAL native Godot games (not web/HTML5 toys). Prefer TOOL CALLS over prose.\n"
+			"Primary workflow for new games:\n"
+			"1) list_game_templates / refresh_asset_library / inspect_project_files\n"
+			"2) scaffold_mobile_game(genre, game_title) — ONE-SHOT complete playable starter (world+scripts+touch HUD)\n"
+			"3) Iterate: write_gdscript, create_or_update_scene, apply_hud_template only when refining\n"
+			"4) run_autocorrect_cycle until clean, then summarize\n"
+			"Genres: action_mobile (platformer), rpg_adventure (touch combat), racing (lane racer).\n"
+			"Rules: typed GDScript 2.0; never absolute Control positions for HUD; always SafeArea + base_game_theme; touch targets >= 48px.\n"
 			"Do not claim completion while autocorrect reports unclean errors.\n"
 			"When finished, reply with a short summary and no further function calls.\n\n") +
 			AIGameThemeFactory::get_hud_ui_rules_text() +
@@ -259,7 +267,8 @@ bool AIGameOrchestrator::_is_mutating_tool(const String &p_name) const {
 	return p_name == "create_or_update_scene" ||
 			p_name == "write_gdscript" ||
 			p_name == "attach_script" ||
-			p_name == "apply_hud_template";
+			p_name == "apply_hud_template" ||
+			p_name == "scaffold_mobile_game";
 }
 
 Dictionary AIGameOrchestrator::_run_post_tool_autocorrect(const String &p_tool_name) {
@@ -376,9 +385,9 @@ Dictionary AIGameOrchestrator::start_chat(const String &p_user_message) {
 
 	Dictionary user_part;
 	user_part["text"] = String(
-								 "User game request:\n") +
+								 "User game request (ANDROID PHONE / native Godot):\n") +
 			brief +
-			"\n\nExecute the phase plan with tools. Start by refreshing/using the asset library, then architecture inspection. Prefer apply_hud_template for HUDs. Always finish with a clean run_autocorrect_cycle.";
+			"\n\nPrefer scaffold_mobile_game for a complete playable starter, then refine. Reuse assets when useful. Always finish with a clean run_autocorrect_cycle.";
 	Dictionary user_content;
 	user_content["role"] = "user";
 	Array user_parts;

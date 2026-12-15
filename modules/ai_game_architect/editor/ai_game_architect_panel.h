@@ -63,6 +63,7 @@ class AIGameArchitectPanel : public EditorDock {
 	Button *btn_clear = nullptr;
 	Button *btn_ensure_theme = nullptr;
 	Button *btn_save_settings = nullptr;
+	Button *btn_scaffold_action = nullptr;
 	VBoxContainer *checklist_box = nullptr;
 
 	void _load_settings();
@@ -78,6 +79,7 @@ class AIGameArchitectPanel : public EditorDock {
 	void _on_clear_pressed();
 	void _on_ensure_theme_pressed();
 	void _on_save_settings_pressed();
+	void _on_scaffold_action_pressed();
 
 	void _on_chat_message(const Dictionary &p_msg);
 	void _on_agent_state_changed(const String &p_state, const String &p_label, const String &p_detail);

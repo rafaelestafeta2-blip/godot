@@ -102,6 +102,9 @@ void AIGameArchitectPanel::_set_touch_min_sizes() {
 	if (btn_save_settings) {
 		btn_save_settings->set_custom_minimum_size(Size2(0, secondary_h));
 	}
+	if (btn_scaffold_action) {
+		btn_scaffold_action->set_custom_minimum_size(Size2(0, action_h));
+	}
 	if (api_key_edit) {
 		api_key_edit->set_custom_minimum_size(Size2(0, field_h));
 	}
@@ -243,6 +246,21 @@ void AIGameArchitectPanel::_on_save_settings_pressed() {
 	_append_chat_bubble(m);
 }
 
+void AIGameArchitectPanel::_on_scaffold_action_pressed() {
+	ERR_FAIL_COND(tools.is_null());
+	Dictionary res = tools->scaffold_mobile_game("action_mobile", "Phone Action", true);
+	Dictionary m;
+	m["role"] = "assistant";
+	m["kind"] = (bool)res.get("ok", false) ? "status" : "error";
+	if ((bool)res.get("ok", false)) {
+		m["text"] = String("Scaffolded native mobile game → ") + String(res.get("scene_path", "")) +
+				". Press Play. Autocorrect clean=" + String((bool)Dictionary(res.get("autocorrect", Dictionary())).get("clean", false) ? "yes" : "no");
+	} else {
+		m["text"] = String("Scaffold failed: ") + String(res.get("error", "unknown"));
+	}
+	_append_chat_bubble(m);
+}
+
 void AIGameArchitectPanel::_on_chat_message(const Dictionary &p_msg) {
 	_append_chat_bubble(p_msg);
 }
@@ -373,6 +391,12 @@ AIGameArchitectPanel::AIGameArchitectPanel() {
 	btn_ensure_theme->connect(SceneStringName(pressed), callable_mp(this, &AIGameArchitectPanel::_on_ensure_theme_pressed));
 	settings_row->add_child(btn_ensure_theme);
 
+	btn_scaffold_action = memnew(Button);
+	btn_scaffold_action->set_text(TTR("Scaffold phone game"));
+	btn_scaffold_action->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	btn_scaffold_action->connect(SceneStringName(pressed), callable_mp(this, &AIGameArchitectPanel::_on_scaffold_action_pressed));
+	root->add_child(btn_scaffold_action);
+
 	root->add_child(memnew(HSeparator));
 
 	state_label = memnew(Label);
@@ -433,7 +457,7 @@ AIGameArchitectPanel::AIGameArchitectPanel() {
 	Dictionary welcome;
 	welcome["role"] = "assistant";
 	welcome["kind"] = "status";
-	welcome["text"] = "Ready on desktop and Android editor. Save your Gemini API key, then describe a game. The agent plans phases, reuses assets, applies HUD templates, and autocorrects before finishing.";
+	welcome["text"] = "Phone-first native Godot agent. Tap “Scaffold phone game” for a playable starter, or describe a game after saving your Gemini key. Target: complete native games on Android — not web canvases.";
 	_append_chat_bubble(welcome);
 
 	_set_touch_min_sizes();

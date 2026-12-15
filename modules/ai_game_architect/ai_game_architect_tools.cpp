@@ -32,6 +32,7 @@
 
 #include "ai_game_asset_library.h"
 #include "ai_game_autocorrector.h"
+#include "ai_game_game_scaffolder.h"
 #include "ai_game_hud_builder.h"
 #include "ai_game_theme_factory.h"
 
@@ -339,6 +340,34 @@ Dictionary AIGameArchitectTools::get_tool_schemas() const {
 		params["properties"] = props;
 		add("run_autocorrect_cycle", "Read errors, inspect scene/HUD, capture preview, and auto-fix safe layout/theme issues.", params);
 	}
+	{
+		Dictionary props;
+		Dictionary genre;
+		genre["type"] = "string";
+		genre["description"] = "action_mobile | rpg_adventure | racing — complete native mobile starter game.";
+		props["genre"] = genre;
+		Dictionary game_title;
+		game_title["type"] = "string";
+		props["game_title"] = game_title;
+		Dictionary set_main_scene;
+		set_main_scene["type"] = "boolean";
+		set_main_scene["default"] = true;
+		props["set_main_scene"] = set_main_scene;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		Array req;
+		req.push_back("genre");
+		params["required"] = req;
+		add("scaffold_mobile_game", "ONE-SHOT: create a complete phone-first native Godot game (scripts + playable main.tscn + touch HUD + design system). Prefer this over assembling HUD-only pieces.", params);
+	}
+	{
+		Dictionary props;
+		Dictionary params;
+		params["type"] = "object";
+		params["properties"] = props;
+		add("list_game_templates", "List complete mobile game scaffold genres (not HUD-only).", params);
+	}
 
 	return schemas;
 }
@@ -388,6 +417,12 @@ Dictionary AIGameArchitectTools::call_tool(const String &p_name, const Dictionar
 	}
 	if (p_name == "run_autocorrect_cycle") {
 		return run_autocorrect_cycle(p_args.get("max_passes", 2));
+	}
+	if (p_name == "scaffold_mobile_game") {
+		return scaffold_mobile_game(p_args.get("genre", String("action_mobile")), p_args.get("game_title", String()), p_args.get("set_main_scene", true));
+	}
+	if (p_name == "list_game_templates") {
+		return list_game_templates();
 	}
 
 	Dictionary err;
@@ -1075,6 +1110,90 @@ Dictionary AIGameArchitectTools::run_autocorrect_cycle(int p_max_passes) {
 	return AIGameAutocorrector::run_cycle(Ref<AIGameArchitectTools>(this), p_max_passes);
 }
 
+Dictionary AIGameArchitectTools::list_game_templates() {
+	Dictionary out;
+	out["ok"] = true;
+	PackedStringArray ids = AIGameGameScaffolder::list_game_template_ids();
+	Array list;
+	for (int i = 0; i < ids.size(); i++) {
+		list.push_back(AIGameGameScaffolder::describe_template(ids[i]));
+	}
+	out["templates"] = list;
+	out["count"] = list.size();
+	out["note"] = "These scaffolds produce playable native mobile starters, not web/canvas toys.";
+	return out;
+}
+
+Dictionary AIGameArchitectTools::scaffold_mobile_game(const String &p_genre, const String &p_game_title, bool p_set_main_scene) {
+	Dictionary out;
+	const String genre = AIGameGameScaffolder::normalize_genre(p_genre);
+	const String title = p_game_title.strip_edges().is_empty() ? String(AIGameGameScaffolder::describe_template(genre).get("title", "Mobile Game")) : p_game_title.strip_edges();
+
+	Dictionary theme = ensure_design_system();
+	Dictionary player_write = write_gdscript("res://scripts/player.gd", AIGameGameScaffolder::player_script_source(genre));
+	Dictionary hud_write = write_gdscript("res://scripts/hud_controller.gd", AIGameGameScaffolder::hud_script_source(genre));
+	if (!(bool)player_write.get("ok", false) || !(bool)hud_write.get("ok", false)) {
+		out["ok"] = false;
+		out["error"] = "script_write_failed";
+		out["player"] = player_write;
+		out["hud"] = hud_write;
+		return out;
+	}
+
+	const String scene_path = "res://scenes/main.tscn";
+	Error dir_err = _ensure_parent_dirs(scene_path);
+	if (dir_err != OK && dir_err != ERR_ALREADY_EXISTS) {
+		out["ok"] = false;
+		out["error"] = "cant_create_scene_dir";
+		return out;
+	}
+
+	const String tscn = AIGameGameScaffolder::build_main_scene_tscn(genre, title);
+	Ref<FileAccess> f = FileAccess::open(scene_path, FileAccess::WRITE);
+	if (f.is_null()) {
+		out["ok"] = false;
+		out["error"] = "cant_write_scene";
+		return out;
+	}
+	f->store_string(tscn);
+	f.unref();
+
+	if (p_set_main_scene && ProjectSettings::get_singleton()) {
+		ProjectSettings::get_singleton()->set_setting("application/config/name", title);
+		ProjectSettings::get_singleton()->set_setting("application/run/main_scene", scene_path);
+		ProjectSettings::get_singleton()->set_setting("display/window/stretch/mode", "canvas_items");
+		ProjectSettings::get_singleton()->set_setting("display/window/stretch/aspect", "expand");
+		ProjectSettings::get_singleton()->set_setting("input_devices/pointing/emulate_touch_from_mouse", true);
+		ProjectSettings::get_singleton()->set_setting("rendering/renderer/rendering_method", "mobile");
+		ProjectSettings::get_singleton()->save();
+	}
+
+#ifdef TOOLS_ENABLED
+	if (EditorInterface::get_singleton()) {
+		EditorInterface::get_singleton()->get_resource_filesystem()->update_file(scene_path);
+		EditorInterface::get_singleton()->get_resource_filesystem()->scan_changes();
+		EditorInterface::get_singleton()->open_scene_from_path(scene_path);
+	}
+#endif
+
+	Dictionary auto_fix = run_autocorrect_cycle(2);
+	out["ok"] = true;
+	out["genre"] = genre;
+	out["game_title"] = title;
+	out["scene_path"] = scene_path;
+	Array scripts;
+	scripts.push_back("res://scripts/player.gd");
+	scripts.push_back("res://scripts/hud_controller.gd");
+	out["scripts"] = scripts;
+	out["design_system"] = theme;
+	out["player_script"] = player_write;
+	out["hud_script"] = hud_write;
+	out["autocorrect"] = auto_fix;
+	out["template"] = AIGameGameScaffolder::describe_template(genre);
+	out["next_step"] = "Press Play on the Android editor. Touch controls are on-screen; refine with write_gdscript / create_or_update_scene.";
+	return out;
+}
+
 void AIGameArchitectTools::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_tool_schemas"), &AIGameArchitectTools::get_tool_schemas);
 	ClassDB::bind_method(D_METHOD("call_tool", "name", "args"), &AIGameArchitectTools::call_tool);
@@ -1093,4 +1212,6 @@ void AIGameArchitectTools::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("list_reusable_assets", "kind", "limit"), &AIGameArchitectTools::list_reusable_assets, DEFVAL(String()), DEFVAL(50));
 	ClassDB::bind_method(D_METHOD("suggest_assets_for_task", "query", "limit"), &AIGameArchitectTools::suggest_assets_for_task, DEFVAL(12));
 	ClassDB::bind_method(D_METHOD("run_autocorrect_cycle", "max_passes"), &AIGameArchitectTools::run_autocorrect_cycle, DEFVAL(2));
+	ClassDB::bind_method(D_METHOD("scaffold_mobile_game", "genre", "game_title", "set_main_scene"), &AIGameArchitectTools::scaffold_mobile_game, DEFVAL("action_mobile"), DEFVAL(String()), DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("list_game_templates"), &AIGameArchitectTools::list_game_templates);
 }
