@@ -89,7 +89,19 @@ jobs:
         run: |
           set -euo pipefail
           cd platform/android/java
-          ./gradlew generateGodotEditor --no-daemon
+          # Plugin Portal / Maven resolution can flake on runners; retry before failing the job.
+          attempt=1
+          max_attempts=4
+          until ./gradlew generateGodotEditor --no-daemon; do
+            if (( attempt >= max_attempts )); then
+              echo "::error::Gradle generateGodotEditor failed after ${max_attempts} attempts"
+              exit 1
+            fi
+            sleep_s=$(( attempt * 20 ))
+            echo "::warning::Gradle failed (attempt ${attempt}/${max_attempts}); retrying in ${sleep_s}s"
+            sleep "${sleep_s}"
+            attempt=$(( attempt + 1 ))
+          done
           cd ../../..
           echo "==> APK outputs:"
           ls -la bin/android_editor_builds/ || true
