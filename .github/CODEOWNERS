@@ -305,6 +305,7 @@
 /modules/ai_game_architect/**/SCsub           @godotengine/editor @godotengine/buildsystem
 /modules/ai_game_architect/editor/            @godotengine/editor
 /modules/ai_game_architect/docs/              @godotengine/editor @godotengine/documentation
+/modules/ai_game_architect/doc_classes/       @godotengine/editor @godotengine/documentation
 /modules/jsonrpc/                             @godotengine/gdscript @godotengine/network
 /modules/jsonrpc/**/*.py                      @godotengine/gdscript @godotengine/network @godotengine/buildsystem
 /modules/jsonrpc/**/SCsub                     @godotengine/gdscript @godotengine/network @godotengine/buildsystem
