@@ -1,0 +1,57 @@
+[gd_resource type="Theme" format=3]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
+bg_color = Color(0.08, 0.1, 0.14, 0.78)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+content_margin_left = 12.0
+content_margin_top = 10.0
+content_margin_right = 12.0
+content_margin_bottom = 10.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn"]
+bg_color = Color(0.2, 0.78, 0.72, 0.22)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+content_margin_left = 14.0
+content_margin_top = 10.0
+content_margin_right = 14.0
+content_margin_bottom = 10.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_hover"]
+bg_color = Color(0.2, 0.78, 0.72, 0.35)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+content_margin_left = 14.0
+content_margin_top = 10.0
+content_margin_right = 14.0
+content_margin_bottom = 10.0
+
+[resource]
+PanelContainer/styles/panel = SubResource("StyleBoxFlat_panel")
+Button/styles/normal = SubResource("StyleBoxFlat_btn")
+Button/styles/hover = SubResource("StyleBoxFlat_btn_hover")
+Button/styles/pressed = SubResource("StyleBoxFlat_btn")
+Button/colors/font_color = Color(0.94, 0.96, 0.98, 1)
+AccentButton/base_type = &"Button"
+AccentButton/styles/normal = SubResource("StyleBoxFlat_btn")
+AccentButton/styles/hover = SubResource("StyleBoxFlat_btn_hover")
+AccentButton/styles/pressed = SubResource("StyleBoxFlat_btn")
+Label/colors/font_color = Color(0.94, 0.96, 0.98, 1)
+HUDTitle/base_type = &"Label"
+HUDTitle/colors/font_color = Color(0.94, 0.96, 0.98, 1)
+HUDCaption/base_type = &"Label"
+HUDCaption/colors/font_color = Color(0.7, 0.76, 0.82, 1)
+MarginContainer/constants/margin_left = 28
+MarginContainer/constants/margin_top = 28
+MarginContainer/constants/margin_right = 28
+MarginContainer/constants/margin_bottom = 28
+AIGameDesign/colors/accent = Color(0.2, 0.78, 0.72, 1)
+AIGameDesign/constants/touch_min_height = 52
+AIGameDesign/constants/safe_margin = 28

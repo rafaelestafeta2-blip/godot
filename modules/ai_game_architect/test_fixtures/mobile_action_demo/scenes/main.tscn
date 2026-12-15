@@ -1,0 +1,153 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/player.gd" id="1_player"]
+[ext_resource type="Script" path="res://scripts/hud_controller.gd" id="2_hud"]
+[ext_resource type="Theme" path="res://ai_game_architect/design_system/base_game_theme.tres" id="3_theme"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_player"]
+size = Vector2(28, 40)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_floor"]
+size = Vector2(1600, 40)
+
+[node name="Main" type="Node2D"]
+
+[node name="World" type="Node2D" parent="."]
+
+[node name="Floor" type="StaticBody2D" parent="World"]
+position = Vector2(640, 680)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="World/Floor"]
+shape = SubResource("RectangleShape2D_floor")
+
+[node name="FloorVisual" type="ColorRect" parent="World/Floor"]
+offset_left = -800.0
+offset_top = -20.0
+offset_right = 800.0
+offset_bottom = 20.0
+color = Color(0.12, 0.16, 0.22, 1)
+
+[node name="Player" type="CharacterBody2D" parent="World"]
+position = Vector2(180, 520)
+script = ExtResource("1_player")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="World/Player"]
+shape = SubResource("RectangleShape2D_player")
+
+[node name="Body" type="ColorRect" parent="World/Player"]
+offset_left = -14.0
+offset_top = -20.0
+offset_right = 14.0
+offset_bottom = 20.0
+color = Color(0.2, 0.78, 0.72, 1)
+
+[node name="Camera2D" type="Camera2D" parent="World/Player"]
+position_smoothing_enabled = true
+
+[node name="HUD" type="CanvasLayer" parent="."]
+layer = 20
+script = ExtResource("2_hud")
+
+[node name="SafeArea" type="MarginContainer" parent="HUD"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("3_theme")
+theme_override_constants/margin_left = 28
+theme_override_constants/margin_top = 28
+theme_override_constants/margin_right = 28
+theme_override_constants/margin_bottom = 28
+
+[node name="Content" type="Control" parent="HUD/SafeArea"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="RootLayout" type="VBoxContainer" parent="HUD/SafeArea/Content"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("3_theme")
+
+[node name="TopBar" type="HBoxContainer" parent="HUD/SafeArea/Content/RootLayout"]
+layout_mode = 2
+
+[node name="HealthLabel" type="Label" parent="HUD/SafeArea/Content/RootLayout/TopBar"]
+layout_mode = 2
+theme_type_variation = &"HUDTitle"
+text = "HP 100"
+
+[node name="HealthBar" type="ProgressBar" parent="HUD/SafeArea/Content/RootLayout/TopBar"]
+custom_minimum_size = Vector2(160, 18)
+layout_mode = 2
+value = 100.0
+show_percentage = false
+
+[node name="TopSpacer" type="Control" parent="HUD/SafeArea/Content/RootLayout/TopBar"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ScoreLabel" type="Label" parent="HUD/SafeArea/Content/RootLayout/TopBar"]
+layout_mode = 2
+theme_type_variation = &"HUDCaption"
+text = "Score 0"
+
+[node name="PlayfieldGap" type="Control" parent="HUD/SafeArea/Content/RootLayout"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="BottomBar" type="HBoxContainer" parent="HUD/SafeArea/Content/RootLayout"]
+layout_mode = 2
+
+[node name="LeftActions" type="VBoxContainer" parent="HUD/SafeArea/Content/RootLayout/BottomBar"]
+layout_mode = 2
+
+[node name="LeftButton" type="Button" parent="HUD/SafeArea/Content/RootLayout/BottomBar/LeftActions"]
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+theme_type_variation = &"AccentButton"
+text = "◀"
+
+[node name="RightButton" type="Button" parent="HUD/SafeArea/Content/RootLayout/BottomBar/LeftActions"]
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+theme_type_variation = &"AccentButton"
+text = "▶"
+
+[node name="JumpButton" type="Button" parent="HUD/SafeArea/Content/RootLayout/BottomBar/LeftActions"]
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+theme_type_variation = &"AccentButton"
+text = "Jump"
+
+[node name="DashButton" type="Button" parent="HUD/SafeArea/Content/RootLayout/BottomBar/LeftActions"]
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+theme_type_variation = &"AccentButton"
+text = "Dash"
+
+[node name="BottomSpacer" type="Control" parent="HUD/SafeArea/Content/RootLayout/BottomBar"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="RightActions" type="VBoxContainer" parent="HUD/SafeArea/Content/RootLayout/BottomBar"]
+layout_mode = 2
+
+[node name="FireButton" type="Button" parent="HUD/SafeArea/Content/RootLayout/BottomBar/RightActions"]
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+theme_type_variation = &"AccentButton"
+text = "Fire"
+
+[node name="ReloadButton" type="Button" parent="HUD/SafeArea/Content/RootLayout/BottomBar/RightActions"]
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+theme_type_variation = &"AccentButton"
+text = "Reload"
