@@ -298,6 +298,13 @@
 /modules/gdscript/editor/                     @godotengine/gdscript @godotengine/editor
 /modules/gdscript/editor/**/SCsub             @godotengine/gdscript @godotengine/editor @godotengine/buildsystem
 /modules/gdscript/tests/                      @godotengine/gdscript @godotengine/tests
+
+## Editor tooling / AI Game Architect
+/modules/ai_game_architect/                   @godotengine/editor
+/modules/ai_game_architect/**/*.py            @godotengine/editor @godotengine/buildsystem
+/modules/ai_game_architect/**/SCsub           @godotengine/editor @godotengine/buildsystem
+/modules/ai_game_architect/editor/            @godotengine/editor
+/modules/ai_game_architect/docs/              @godotengine/editor @godotengine/documentation
 /modules/jsonrpc/                             @godotengine/gdscript @godotengine/network
 /modules/jsonrpc/**/*.py                      @godotengine/gdscript @godotengine/network @godotengine/buildsystem
 /modules/jsonrpc/**/SCsub                     @godotengine/gdscript @godotengine/network @godotengine/buildsystem

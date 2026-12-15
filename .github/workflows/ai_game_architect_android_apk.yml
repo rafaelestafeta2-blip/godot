@@ -2,6 +2,7 @@ name: AI Game Architect — Android Editor APK
 
 # Builds the Godot Android editor APK (arm64) with modules/ai_game_architect enabled,
 # then uploads the APK as a downloadable Actions artifact.
+# Uses the preinstalled Android SDK/NDK on ubuntu-latest (same approach as Godot CI).
 
 on:
   workflow_dispatch:
@@ -21,6 +22,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # Match platform/android/detect.py NDK pin; runner image already ships ANDROID_HOME + NDK 29.
   SCONS_FLAGS: >-
     arch=arm64
     production=yes
@@ -47,19 +49,19 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: "tools platform-tools build-tools;34.0.0 platforms;android-34 cmdline-tools;latest ndk;29.0.14206865"
-          accept-android-sdk-licenses: true
-
-      - name: Export ANDROID_HOME for SCons
+      - name: Verify Android SDK / NDK
         shell: bash
         run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=${ANDROID_HOME:-}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-}"
+          test -n "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
-          test -n "$ANDROID_HOME"
           ls -la "$ANDROID_HOME"
+          test -d "$ANDROID_HOME/ndk/29.0.14206865"
+          echo "NDK 29.0.14206865 present"
 
       - name: Setup Python and SCons
         uses: ./.github/actions/godot-deps

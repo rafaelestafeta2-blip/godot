@@ -1,6 +1,6 @@
 # Connect Cursor ↔ live Godot (MCP)
 
-The in-editor agent still talks to **Gemini** over HTTP.  
+The in-editor agent still talks to **Gemini** over HTTP.
 Separately, this MCP bridge lets **Cursor** (this cloud/desktop agent) call the same Godot tools on the **open project**.
 
 ```
