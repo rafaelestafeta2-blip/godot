@@ -65,6 +65,20 @@ Optional helper script in this module:
 ./modules/ai_game_architect/scripts/build_android_editor_arm64.sh
 ```
 
+## GitHub Actions (APK artifact)
+
+Workflow: `.github/workflows/ai_game_architect_android_apk.yml`
+
+1. Enable Actions on the repo if this is a fork: **Settings → Actions → General → Allow all actions**.
+2. Push to `cursor/ai-game-architect-*` (or run **Actions → AI Game Architect — Android Editor APK → Run workflow**).
+3. Download the artifact `ai-game-architect-android-editor-arm64` (APK/AAB).
+
+Install:
+
+```bash
+adb install -r android_editor-android-debug.apk
+```
+
 ## Export templates (games), if you also need custom templates
 
 The module is **not** linked into `template_*` because `can_build` requires `editor_build`. Games exported from this editor do **not** need the module in the template. Only build templates if you changed other engine code:
